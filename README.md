@@ -69,14 +69,27 @@ Explore interactive OpenAPI docs at **[http://127.0.0.1:8000/docs](http://127.0.
 
 ## Cloud Deployment (Day 3)
 
-### Option A: Free Deployment on Render
+### Option A: 1-Click Free Deployment on Streamlit Cloud (Recommended for Sharing)
+1. Go to [Streamlit Community Cloud](https://share.streamlit.io/) and sign in with GitHub.
+2. Click **Create app** &rarr; **I already have an app**.
+3. Select your repository:
+   - **Repository:** `Sharada157/dsce_knowledge_base`
+   - **Branch:** `main`
+   - **Main file path:** `app.py`
+4. Click **Advanced settings** &rarr; **Secrets** and paste:
+   ```toml
+   GROQ_API_KEY = "your_groq_api_key_here"
+   ```
+5. Click **Deploy!** Your app will be live with a permanent URL (e.g. `https://dsce-campus-assistant.streamlit.app`) that you can share with anyone!
+
+### Option B: Free Deployment on Render
 1. Push your code to GitHub.
 2. Go to [Render Dashboard](https://dashboard.render.com/) &rarr; **New +** &rarr; **Blueprint**.
 3. Select your repository `dsce_knowledge_base`. Render will automatically detect `render.yaml`.
 4. Enter your `GROQ_API_KEY` and/or `GEMINI_API_KEY` when prompted in the environment variables form.
 5. Click **Apply** to deploy.
 
-### Option B: Docker Container
+### Option C: Docker Container
 Build and run anywhere with Docker:
 ```bash
 docker build -t dsce-rag-chatbot .
