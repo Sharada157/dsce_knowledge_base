@@ -22,9 +22,7 @@ st.set_page_config(
 from dotenv import load_dotenv
 load_dotenv()
 
-# Force HuggingFace offline mode if local weights exist
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
+# Environment configuration
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 # Sync keys from Streamlit Community Cloud secrets if present
@@ -49,15 +47,24 @@ def init_vector_store():
     from chromadb.utils import embedding_functions
 
     # Auto-ingest if running in a fresh cloud container
-    if not CHROMA_DATA_PATH.exists() or not (CHROMA_DATA_PATH / "chroma.sqlite3").exists():
-        with st.spinner("Indexing 112 verified DSCE knowledge base chunks (one-time setup)..."):
-            from ingest import ingest_to_chroma
-            ingest_to_chroma()
+    needs_ingestion = not CHROMA_DATA_PATH.exists() or not (CHROMA_DATA_PATH / "chroma.sqlite3").exists()
+    if needs_ingestion:
+        try:
+            with st.spinner("Indexing 112 verified DSCE knowledge base chunks (one-time cloud setup)..."):
+                from ingest import ingest_to_chroma
+                ingest_to_chroma()
+        except Exception as ingest_err:
+            st.warning(f"Note on vector indexing: {ingest_err}")
 
     try:
         client = chromadb.PersistentClient(path=str(CHROMA_DATA_PATH))
         embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL)
-        col = client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
+        col = client.get_or_create_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
+        # If collection is empty, trigger ingestion
+        if col.count() == 0:
+            from ingest import ingest_to_chroma
+            ingest_to_chroma()
+            col = client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
         return col
     except Exception as e:
         st.error(f"Error loading ChromaDB: {e}")
@@ -149,6 +156,21 @@ with st.sidebar:
         st.info("🟡 Fallback Inference Mode")
         
     st.markdown(f"**📚 Vector Store:** 112 chunks indexed")
+
+    st.markdown("---")
+    st.markdown("**📐 Chatbot Size / Layout:**")
+    chat_size = st.radio(
+        "Display size:",
+        ["Standard (Default)", "Compact", "Expanded (Wide)"],
+        index=0,
+        label_visibility="collapsed"
+    )
+    if chat_size == "Compact":
+        st.markdown("<style>.block-container { max-width: 720px !important; margin: 0 auto !important; }</style>", unsafe_allow_html=True)
+    elif chat_size == "Expanded (Wide)":
+        st.markdown("<style>.block-container { max-width: 1400px !important; }</style>", unsafe_allow_html=True)
+    else:
+        st.markdown("<style>.block-container { max-width: 980px !important; margin: 0 auto !important; }</style>", unsafe_allow_html=True)
     
     if st.button("🔄 Clear Conversation", use_container_width=True):
         st.session_state.messages = []
@@ -263,11 +285,35 @@ with tab_chat:
             history_tuples = [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages[:-1]]
             retrieval_query = contextualize_retrieval_query(user_query, history_tuples)
 
-            # 3. Retrieve chunks from ChromaDB
-            results = collection.query(
-                query_texts=[retrieval_query],
-                n_results=4
-            )
+            # 3. Retrieve chunks from ChromaDB (with safe auto-reconnect)
+            global collection
+            if collection is None:
+                collection = init_vector_store()
+
+            if collection is None:
+                error_msg = "⚠️ The DSCE knowledge base vector store is currently indexing. Please wait a moment and send your question again."
+                message_placeholder.markdown(error_msg)
+                st.session_state.messages.append({
+                    "role": "assistant",
+                    "content": error_msg,
+                    "sources": [],
+                    "suggestions": []
+                })
+                return
+
+            try:
+                results = collection.query(
+                    query_texts=[retrieval_query],
+                    n_results=4
+                )
+            except Exception as q_err:
+                # If query fails, re-initialize once
+                collection = init_vector_store()
+                if collection is not None:
+                    results = collection.query(query_texts=[retrieval_query], n_results=4)
+                else:
+                    raise q_err
+
             documents = results.get("documents", [[]])[0]
             metadatas = results.get("metadatas", [[]])[0]
             distances = results.get("distances", [[]])[0] if "distances" in results else []
@@ -368,7 +414,13 @@ with tab_chat:
 
 # ----------------- TAB 2: REALISTIC DSCE WEBSITE PORTAL -----------------
 with tab_portal:
-    st.info("💡 **Interactive College Portal:** Below is the authentic Dayananda Sagar College of Engineering website replica. Notice the floating AI Assistant widget in the bottom-right corner!")
+    st.markdown("""
+    ### 🏛️ Authentic DSCE College Website & Embedded Widget
+    
+    > **Note on Architecture:**
+    > - **FastAPI Web Service (`main.py`):** Runs the full web experience where the realistic DSCE website serves the floating popup widget with drag-to-resize, S/M/L buttons, maximize, and minimize. You can deploy `main.py` for free on **Render.com** using the `render.yaml` in this repository to get the live shareable URL!
+    > - **Streamlit (`app.py`):** Provides the fast, serverless chat assistant above on **Streamlit Community Cloud**.
+    """)
     index_file = Path("./static/index.html")
     if index_file.exists():
         html_code = index_file.read_text(encoding="utf-8")

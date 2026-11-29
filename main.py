@@ -11,9 +11,7 @@ import os
 import re
 from pathlib import Path
 
-# Force HuggingFace to use local cached weights (prevents network hangs/timeouts)
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
+# Environment configuration
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from typing import List, Dict, Optional, Any
 from fastapi import FastAPI, HTTPException
