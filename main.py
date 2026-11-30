@@ -40,9 +40,16 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
-# Smart offline configuration: enable offline mode ONLY if local weights are already cached
-_hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
-if _hf_cache_dir.exists():
+# Pin model cache inside project repository so Render preserves it in runtime image
+PROJECT_CACHE = Path("./.hf_cache").resolve()
+os.environ["HF_HOME"] = str(PROJECT_CACHE)
+os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(PROJECT_CACHE)
+os.environ["TRANSFORMERS_CACHE"] = str(PROJECT_CACHE)
+
+# Check if model exists in project cache or home cache, and strictly lock offline mode
+_proj_hub_cache = PROJECT_CACHE / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+_home_hub_cache = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+if _proj_hub_cache.exists() or _home_hub_cache.exists() or PROJECT_CACHE.exists():
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
@@ -64,15 +71,20 @@ def get_embedding_fn():
     except Exception:
         pass
 
+    cache_dir_str = str(PROJECT_CACHE) if PROJECT_CACHE.exists() else None
     try:
         _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=EMBEDDING_MODEL
+            model_name=EMBEDDING_MODEL,
+            device="cpu",
+            cache_folder=cache_dir_str
         )
     except Exception as e:
         import time
         time.sleep(0.6)
         _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-            model_name=EMBEDDING_MODEL
+            model_name=EMBEDDING_MODEL,
+            device="cpu",
+            cache_folder=cache_dir_str
         )
 
     return _cached_embedding_fn

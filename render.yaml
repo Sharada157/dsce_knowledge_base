@@ -18,4 +18,10 @@ services:
         value: "1"
       - key: TOKENIZERS_PARALLELISM
         value: "false"
+      - key: HF_HOME
+        value: "/opt/render/project/src/.hf_cache"
+      - key: SENTENCE_TRANSFORMERS_HOME
+        value: "/opt/render/project/src/.hf_cache"
+      - key: TRANSFORMERS_CACHE
+        value: "/opt/render/project/src/.hf_cache"
 
