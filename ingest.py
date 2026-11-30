@@ -16,7 +16,13 @@ COLLECTION_NAME = "dsce_knowledge_base"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 DOCS_DIR = Path("./dsce_knowledge_base").resolve()
 
-# Smart offline configuration: enable offline mode ONLY if local weights are already cached
+# Environment configuration for low-memory builds
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
 _hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
 if _hf_cache_dir.exists():
     os.environ["HF_HUB_OFFLINE"] = "1"

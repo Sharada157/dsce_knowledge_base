@@ -11,8 +11,13 @@ import os
 import re
 from pathlib import Path
 
-# Environment configuration
+# Environment configuration for low-memory cloud deployment
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
 from typing import List, Dict, Optional, Any
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,10 +52,17 @@ collection = None
 _cached_embedding_fn = None
 
 def get_embedding_fn():
-    """Returns singleton embedding function, handling transient Windows imports gracefully."""
+    """Returns singleton embedding function, handling transient Windows imports and low-memory cloud runtimes."""
     global _cached_embedding_fn
     if _cached_embedding_fn is not None:
         return _cached_embedding_fn
+
+    try:
+        import torch
+        torch.set_num_threads(1)
+        torch.set_num_interop_threads(1)
+    except Exception:
+        pass
 
     try:
         _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
@@ -79,8 +91,7 @@ def get_or_refresh_collection():
         print(f"[WARNING] Could not load ChromaDB: {e}")
         return None
 
-# Initial load on startup
-get_or_refresh_collection()
+# Collection is lazily loaded on the first request to ensure instant Uvicorn startup, zero port-scanning delay, and low boot memory
 
 # In-memory session memory: {session_id: [{"role": "user"|"assistant", "content": "..."}]}
 session_store: Dict[str, List[Dict[str, str]]] = {}
