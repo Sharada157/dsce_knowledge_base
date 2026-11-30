@@ -35,9 +35,35 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
+# Smart offline configuration: enable offline mode ONLY if local weights are already cached
+_hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+if _hf_cache_dir.exists():
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 # Initialize ChromaDB client & embedding function
 chroma_client = None
 collection = None
+_cached_embedding_fn = None
+
+def get_embedding_fn():
+    """Returns singleton embedding function, handling transient Windows imports gracefully."""
+    global _cached_embedding_fn
+    if _cached_embedding_fn is not None:
+        return _cached_embedding_fn
+
+    try:
+        _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
+            model_name=EMBEDDING_MODEL
+        )
+    except Exception as e:
+        import time
+        time.sleep(0.6)
+        _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
+            model_name=EMBEDDING_MODEL
+        )
+
+    return _cached_embedding_fn
 
 def get_or_refresh_collection():
     """Retrieve or re-initialize ChromaDB collection."""
@@ -46,7 +72,7 @@ def get_or_refresh_collection():
         return None
     try:
         chroma_client = chromadb.PersistentClient(path=str(CHROMA_DATA_PATH))
-        embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL)
+        embedding_fn = get_embedding_fn()
         collection = chroma_client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
         return collection
     except Exception as e:

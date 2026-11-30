@@ -40,6 +40,12 @@ CHROMA_DATA_PATH = Path("./chroma_db").resolve()
 COLLECTION_NAME = "dsce_knowledge_base"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 
+# Smart offline configuration: enable offline mode ONLY if local weights are already cached
+_hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+if _hf_cache_dir.exists():
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 @st.cache_resource(show_spinner=False)
 def init_vector_store():
     """Initializes persistent ChromaDB collection, auto-ingesting if necessary."""
