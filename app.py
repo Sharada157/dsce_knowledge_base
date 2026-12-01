@@ -82,6 +82,7 @@ collection = init_vector_store()
 from main import (
     call_llm,
     contextualize_retrieval_query,
+    extract_suggestions_from_answer,
     generate_suggested_questions,
     CAMPUS_KEYWORDS,
     OUT_OF_DOMAIN_PATTERNS,
@@ -372,7 +373,8 @@ with tab_chat:
 
             # Generate Answer via Groq/Gemini
             with st.spinner("Analyzing verified DSCE records..."):
-                answer = call_llm(full_prompt)
+                raw_answer = call_llm(full_prompt)
+                answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
 
             if not answer:
                 if documents:
@@ -395,8 +397,12 @@ with tab_chat:
                         url_label = f"[{s['title']}]({s['source_url']})" if s['source_url'].startswith("http") else s['title']
                         st.markdown(f"- 📄 **{url_label}** &bull; *Section: {s.get('section', 'General')}*")
 
-            # Suggestions
-            suggestions = generate_suggested_questions(user_query, answer)
+            # Suggestions (use LLM contextual follow-ups or topic-aware fallback)
+            suggestions = (
+                llm_suggestions
+                if llm_suggestions and not ("outside of dsce" in ans_lower or "cannot assist" in ans_lower)
+                else generate_suggested_questions(user_query, answer, sources)
+            )
 
             st.session_state.messages.append({
                 "role": "assistant",

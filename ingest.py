@@ -228,7 +228,6 @@ def ingest_to_chroma():
     embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
         model_name=EMBEDDING_MODEL,
         device="cpu",
-        cache_folder=str(PROJECT_CACHE)
     )
 
     # Recreate collection to prevent stale or duplicate entries
