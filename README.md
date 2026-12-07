@@ -50,11 +50,21 @@ An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for
 ## Quick Start (Run Locally)
 
 ### 1. Clone & Set Up Environment
+**Windows (PowerShell):**
 ```powershell
 git clone https://github.com/Sharada157/dsce_knowledge_base.git
 cd dsce_knowledge_base
 python -m venv .venv
 .\.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+**macOS / Linux:**
+```bash
+git clone https://github.com/Sharada157/dsce_knowledge_base.git
+cd dsce_knowledge_base
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -70,10 +80,18 @@ cp .env.example .env
 python ingest.py
 ```
 
-### 4. Start the Server
+### 4. Start the Web App
+With the virtual environment activated:
 ```powershell
 uvicorn main:app --reload --port 8000
 ```
+
+Or run directly from the project root without activating `.venv` (Windows PowerShell):
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+```
+
+Once running, open in your browser:
 - **Campus Web Portal & Widget:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
 - **Full-Screen AI Chat:** [http://127.0.0.1:8000/chat](http://127.0.0.1:8000/chat)
 - **Interactive API Docs (Swagger):** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
