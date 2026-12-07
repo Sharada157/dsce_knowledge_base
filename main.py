@@ -35,8 +35,6 @@ load_dotenv()
 CHROMA_DATA_PATH = Path("./chroma_db").resolve()
 COLLECTION_NAME = "dsce_knowledge_base"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
@@ -605,7 +603,6 @@ def chat_endpoint(req: ChatRequest):
 
     # Format multi-turn conversation history (keeping last 6 messages / 3 full turns)
     history = session_store.get(session_id, [])
-    history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
 
     # Contextualize retrieval query using conversation history for follow-up references
     retrieval_query = contextualize_retrieval_query(query, history)
