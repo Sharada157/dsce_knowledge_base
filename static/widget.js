@@ -102,19 +102,33 @@
   // Responsive styling for small mobile screens
   const responsiveStyle = document.createElement("style");
   responsiveStyle.textContent = `
-    @media (max-width: 480px) {
+    @media (max-width: 600px) {
       #dsce-widget-container {
-        bottom: 16px !important;
-        right: 16px !important;
+        bottom: 14px !important;
+        right: 14px !important;
+      }
+      #dsce-widget-btn {
+        width: 50px !important;
+        height: 50px !important;
+      }
+      #dsce-widget-callout {
+        bottom: 8px !important;
+        right: 58px !important;
+        font-size: 12px !important;
+        padding: 6px 11px !important;
+        max-width: calc(100vw - 84px) !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
       }
       #dsce-widget-card {
         position: fixed !important;
-        bottom: 80px !important;
-        right: 12px !important;
-        left: 12px !important;
+        bottom: 72px !important;
+        right: 10px !important;
+        left: 10px !important;
         width: auto !important;
         max-width: none !important;
-        height: calc(100vh - 96px) !important;
+        height: calc(100vh - 86px) !important;
+        height: calc(100dvh - 86px) !important;
         max-height: none !important;
         border-radius: 14px !important;
       }

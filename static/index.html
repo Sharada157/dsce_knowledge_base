@@ -458,7 +458,7 @@
     /* CARDS GRID */
     .cards-grid-3 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       gap: 1.75rem;
     }
 
@@ -571,7 +571,7 @@
 
     .distinction-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
       gap: 1.25rem;
       margin-top: 1.25rem;
     }
@@ -727,15 +727,233 @@
       font-size: 0.78rem;
     }
 
+    .mobile-menu-btn {
+      display: none;
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 0.42rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
     @media (max-width: 900px) {
-      .top-utility-bar { flex-direction: column; gap: 0.5rem; text-align: center; }
-      .main-header { flex-direction: column; gap: 1rem; text-align: center; }
-      .brand-group { flex-direction: column; }
-      .institution-accreditations { display: none; }
-      .navbar { flex-direction: column; padding: 0.5rem; }
-      .nav-links { flex-wrap: wrap; justify-content: center; }
-      .transit-section { grid-template-columns: 1fr; }
-      .footer-container { grid-template-columns: 1fr 1fr; }
+      .top-utility-bar {
+        flex-direction: column;
+        gap: 0.4rem;
+        text-align: center;
+        padding: 0.5rem 0.85rem;
+      }
+      .top-codes {
+        justify-content: center;
+        gap: 0.65rem;
+      }
+      .top-links {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.65rem 1rem;
+      }
+      .main-header {
+        flex-direction: column;
+        gap: 0.85rem;
+        text-align: center;
+        padding: 1rem 1.25rem;
+      }
+      .brand-group {
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .institution-accreditations {
+        justify-content: center;
+        width: 100%;
+      }
+      .accred-pill {
+        display: none;
+      }
+      .navbar {
+        flex-wrap: wrap;
+        justify-content: space-between;
+        padding: 0.55rem 1rem;
+      }
+      .mobile-menu-btn {
+        display: inline-flex;
+        order: 1;
+      }
+      .nav-actions {
+        order: 2;
+      }
+      .nav-apply-btn {
+        border: none;
+        cursor: pointer;
+        font-size: 0.76rem;
+        padding: 0.42rem 0.75rem;
+      }
+      .nav-links {
+        display: none;
+        order: 3;
+        width: 100%;
+        flex-direction: column;
+        gap: 0;
+        margin-top: 0.5rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        padding-top: 0.35rem;
+      }
+      .navbar.menu-open .nav-links {
+        display: flex;
+      }
+      .nav-links li a {
+        padding: 0.7rem 0.75rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .transit-section {
+        grid-template-columns: 1fr;
+        gap: 1.5rem;
+      }
+      .footer-container {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .top-utility-extra {
+        display: none !important;
+      }
+      .top-utility-bar {
+        font-size: 0.72rem;
+        padding: 0.4rem 0.75rem;
+      }
+      .dsce-crest {
+        width: 54px;
+        height: 54px;
+      }
+      .dsce-crest .crest-shield {
+        font-size: 1rem;
+      }
+      .dsce-crest .crest-text {
+        font-size: 0.52rem;
+      }
+      .institution-titles h1 {
+        font-size: 1.1rem;
+        line-height: 1.25;
+      }
+      .institution-titles p {
+        font-size: 0.76rem;
+      }
+      .header-ai-btn {
+        width: 100%;
+        justify-content: center;
+        padding: 0.6rem 1rem;
+        font-size: 0.84rem;
+      }
+      .news-ticker-container {
+        padding: 0.4rem 0.75rem;
+        font-size: 0.78rem;
+      }
+      .ticker-label {
+        margin-right: 0.6rem;
+        font-size: 0.65rem;
+        padding: 0.18rem 0.45rem;
+      }
+      .hero-section {
+        padding: 2.5rem 1rem 2.25rem;
+      }
+      .hero-badge {
+        font-size: 0.74rem;
+        padding: 0.3rem 0.75rem;
+      }
+      .hero-container h2 {
+        font-size: 1.65rem;
+        line-height: 1.25;
+        margin-bottom: 0.85rem;
+      }
+      .hero-container p {
+        font-size: 0.94rem;
+        margin-bottom: 1.5rem;
+      }
+      .hero-quick-topics {
+        gap: 0.5rem;
+      }
+      .hero-topic-btn {
+        width: 100%;
+        justify-content: center;
+        font-size: 0.82rem;
+        padding: 0.55rem 0.85rem;
+      }
+      .stats-section {
+        padding: 1.5rem 1rem;
+      }
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1rem;
+      }
+      .stat-item h3 {
+        font-size: 1.55rem;
+      }
+      .stat-item p {
+        font-size: 0.78rem;
+      }
+      .content-wrapper {
+        margin: 2rem auto;
+        padding: 0 1rem;
+        gap: 2.25rem;
+      }
+      .section-title-wrap {
+        margin-bottom: 1.25rem;
+      }
+      .section-title {
+        font-size: 1.45rem;
+      }
+      .cards-grid-3 {
+        grid-template-columns: 1fr;
+        gap: 1.15rem;
+      }
+      .portal-card {
+        padding: 1.25rem;
+      }
+      .distinction-banner {
+        padding: 1.25rem 1rem;
+      }
+      .distinction-header {
+        align-items: flex-start;
+      }
+      .distinction-header h3 {
+        font-size: 1.1rem;
+      }
+      .distinction-grid {
+        grid-template-columns: 1fr;
+      }
+      .transit-section {
+        padding: 1.25rem 1rem;
+      }
+      .transit-info h3 {
+        font-size: 1.3rem;
+      }
+      .transit-map-placeholder {
+        height: auto;
+        min-height: 200px;
+        padding: 1.25rem 1rem;
+      }
+      footer {
+        padding: 2.5rem 1rem 1.25rem;
+      }
+      .footer-container {
+        grid-template-columns: 1fr;
+        gap: 1.75rem;
+        margin-bottom: 2rem;
+      }
+      .footer-bottom {
+        flex-direction: column;
+        gap: 0.65rem;
+        text-align: center;
+      }
+      .footer-bottom a {
+        margin-left: 0.5rem !important;
+        margin-right: 0.5rem !important;
+      }
     }
   </style>
 </head>
@@ -747,13 +965,13 @@
       <span>KCET Code: <span class="top-code-badge">E034</span></span>
       <span>COMED-K Code: <span class="top-code-badge">E040</span></span>
       <span>PGCET Code: <span class="top-code-badge">T818</span></span>
-      <span>🏛️ Autonomous Institution Affiliated to VTU</span>
-      <span>⭐ NAAC 'A+' Grade</span>
+      <span class="top-utility-extra">🏛️ Autonomous Institution Affiliated to VTU</span>
+      <span class="top-utility-extra">⭐ NAAC 'A+' Grade</span>
     </div>
     <div class="top-links">
       <a href="/chat">Full-Screen AI Chat</a>
-      <a href="#admissions">Admissions 2026-27</a>
-      <a href="#transit">Campus Route</a>
+      <a href="#admissions" class="top-utility-extra">Admissions 2026-27</a>
+      <a href="#transit" class="top-utility-extra">Campus Route</a>
       <span class="top-contact-phone">📞 080-42161750 / 51</span>
     </div>
   </div>
@@ -792,14 +1010,17 @@
   </header>
 
   <!-- 3. PRIMARY NAVIGATION BAR -->
-  <nav class="navbar">
-    <ul class="nav-links">
+  <nav class="navbar" id="mainNavbar">
+    <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false">
+      <span>☰</span> <span>Menu</span>
+    </button>
+    <ul class="nav-links" id="navLinks">
       <li class="active"><a href="#home">Home</a></li>
       <li><a href="#admissions">Admissions 2026-27</a></li>
       <li><a href="#difference">DSCE vs DSU vs DSATM</a></li>
-      <li><a href="#academics">VTU Autonomous</a></li>
+      <li><a href="#admissions">VTU Autonomous</a></li>
       <li><a href="#hostels">Hostels & Campus</a></li>
-      <li><a href="#placements">Placements</a></li>
+      <li><a href="#hostels">Placements</a></li>
       <li><a href="#transit">Location & Metro</a></li>
       <li><a href="/chat">AI Assistant Portal</a></li>
     </ul>
@@ -1153,6 +1374,29 @@
       </div>
     </div>
   </footer>
+
+  <!-- Mobile Navigation Toggle -->
+  <script>
+    (function () {
+      const navbar = document.getElementById("mainNavbar");
+      const menuBtn = document.getElementById("mobileMenuBtn");
+      const navLinks = document.getElementById("navLinks");
+      if (navbar && menuBtn && navLinks) {
+        menuBtn.addEventListener("click", () => {
+          const isOpen = navbar.classList.toggle("menu-open");
+          menuBtn.setAttribute("aria-expanded", String(isOpen));
+          menuBtn.innerHTML = isOpen ? "<span>✕</span> <span>Close</span>" : "<span>☰</span> <span>Menu</span>";
+        });
+        navLinks.querySelectorAll("a").forEach((link) => {
+          link.addEventListener("click", () => {
+            navbar.classList.remove("menu-open");
+            menuBtn.setAttribute("aria-expanded", "false");
+            menuBtn.innerHTML = "<span>☰</span> <span>Menu</span>";
+          });
+        });
+      }
+    })();
+  </script>
 
   <!-- Embeddable Floating Chat Widget -->
   <script src="/static/widget.js"></script>

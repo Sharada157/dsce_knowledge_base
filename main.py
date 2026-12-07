@@ -11,8 +11,13 @@ import os
 import re
 from pathlib import Path
 
-# Environment configuration
+# Environment configuration for low-memory cloud deployment
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
 from typing import List, Dict, Optional, Any
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,14 +35,56 @@ load_dotenv()
 CHROMA_DATA_PATH = Path("./chroma_db").resolve()
 COLLECTION_NAME = "dsce_knowledge_base"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+
+# Pin model cache to project repository when populated (Render build -> runtime), else fall back to home cache
+PROJECT_CACHE = Path("./.hf_cache").resolve()
+_has_proj_cache = PROJECT_CACHE.exists() and any(PROJECT_CACHE.iterdir())
+_home_hub_cache = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+
+if _has_proj_cache:
+    os.environ["HF_HOME"] = str(PROJECT_CACHE)
+    os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(PROJECT_CACHE)
+    os.environ["TRANSFORMERS_CACHE"] = str(PROJECT_CACHE)
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+elif _home_hub_cache.exists():
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 # Initialize ChromaDB client & embedding function
 chroma_client = None
 collection = None
+_cached_embedding_fn = None
+
+def get_embedding_fn():
+    """Returns singleton embedding function, handling transient Windows imports and low-memory cloud runtimes."""
+    global _cached_embedding_fn
+    if _cached_embedding_fn is not None:
+        return _cached_embedding_fn
+
+    try:
+        import torch
+        torch.set_num_threads(1)
+        torch.set_num_interop_threads(1)
+    except Exception:
+        pass
+
+    for attempt in range(2):
+        try:
+            _cached_embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
+                model_name=EMBEDDING_MODEL,
+                device="cpu",
+            )
+            return _cached_embedding_fn
+        except Exception:
+            if attempt == 1:
+                raise
+            import time
+            time.sleep(0.6)
+
+    return _cached_embedding_fn
 
 def get_or_refresh_collection():
     """Retrieve or re-initialize ChromaDB collection."""
@@ -46,15 +93,14 @@ def get_or_refresh_collection():
         return None
     try:
         chroma_client = chromadb.PersistentClient(path=str(CHROMA_DATA_PATH))
-        embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL)
+        embedding_fn = get_embedding_fn()
         collection = chroma_client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
         return collection
     except Exception as e:
         print(f"[WARNING] Could not load ChromaDB: {e}")
         return None
 
-# Initial load on startup
-get_or_refresh_collection()
+# Collection is lazily loaded on the first request to ensure instant Uvicorn startup, zero port-scanning delay, and low boot memory
 
 # In-memory session memory: {session_id: [{"role": "user"|"assistant", "content": "..."}]}
 session_store: Dict[str, List[Dict[str, str]]] = {}
@@ -72,7 +118,10 @@ CAMPUS_KEYWORDS = {
     "metro", "bmtc", "15-e", "15e", "kadirenahalli", "banashankari", "jp nagar",
     "dsu", "dsatm", "management quota", "quota", "cutoff", "cutoffs", "ranking", "nirf",
     "naac", "nba", "derbi", "cil", "scholarship", "scholarships", "principal", "hod",
-    "building", "room", "counter", "challan", "eligibility", "documents", "verification"
+    "building", "room", "counter", "challan", "eligibility", "documents", "verification",
+    "calendar", "calander", "academic", "schedule", "faculty", "professor", "professors",
+    "lab", "labs", "laboratory", "laboratories", "scheme", "curriculum", "grievance",
+    "ragging", "anti-ragging", "committee", "committees", "research", "department", "departments"
 }
 
 OUT_OF_DOMAIN_PATTERNS = [
@@ -134,6 +183,15 @@ OUTPUT & FORMATTING GUIDELINES:
 5. Accurate Grounding & Fallback:
    - Rely strictly on the facts in the CONTEXT below. Never invent fees, numbers, or policies.
    - If information is not found in the context, succinctly state that official records are not in the current public documents and provide the relevant official campus contact (phone/email/office room).
+6. Contextual Follow-Up Suggestions:
+   - At the very end of your response, ALWAYS append exactly 3 short, natural follow-up questions directly related to the user's question, your answer, and the provided CONTEXT.
+   - Wrap them strictly inside `<SUGGESTIONS>` and `</SUGGESTIONS>` tags, one per line starting with `- `:
+     <SUGGESTIONS>
+     - Follow-up question 1?
+     - Follow-up question 2?
+     - Follow-up question 3?
+     </SUGGESTIONS>
+   - Never repeat the exact question the user just asked, and keep each under 75 characters. If the question was out-of-domain, omit `<SUGGESTIONS>`.
 
 CONTEXT:
 {context}
@@ -200,7 +258,7 @@ def call_llm(prompt: str) -> Optional[str]:
                         messages=[{"role": "user", "content": prompt}],
                         model=model_name,
                         temperature=0.2,
-                        max_tokens=1000
+                        max_tokens=1150
                     )
                     content = chat_resp.choices[0].message.content
                     if content and content.strip():
@@ -259,52 +317,204 @@ def call_llm(prompt: str) -> Optional[str]:
     return None
 
 
-def generate_suggested_questions(query: str, answer: str) -> List[str]:
-    """Generate 3 contextual follow-up questions based on topic."""
-    q_lower = query.lower()
-    
-    if any(k in q_lower for k in ["fee", "fees", "comedk", "cet", "kea", "management"]):
-        return [
+_SUGGESTIONS_BLOCK_RE = re.compile(
+    r"<SUGGESTIONS>\s*(.*?)\s*</SUGGESTIONS>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Data-driven fallback follow-ups ordered from most specific to broadest topic
+_TOPIC_SUGGESTIONS = [
+    (
+        ("calendar", "calander", "odd semester", "even semester", "semester end", "commencement", "working day", "7th sem", "5th sem", "3rd sem", "1st sem", "ug calendar"),
+        [
+            "When are the Internal Assessment Tests (IATs) scheduled?",
+            "When do Semester End Examinations (SEE) and practicals start?",
+            "What is the 85% attendance requirement and NSAR rule?",
+            "When does the next semester or fast-track term commence?",
+        ],
+    ),
+    (
+        ("syllabus", "syllbus", "scheme", "curriculum", "course structure", "credits"),
+        [
+            "Which branches have 3rd and 4th semester syllabi publicly available?",
+            "How are CIE and SEE marks weighted in VTU autonomous exams?",
+            "What subjects are covered in the ISE 3rd and 4th semester scheme?",
+            "Where can I contact the Academic Office for syllabus queries?",
+        ],
+    ),
+    (
+        ("ece", "electronics"),
+        [
+            "Who are the faculty members and HOD in the ECE department?",
+            "What room-wise laboratories are available in the ECE department?",
+            "What ECE scheme and syllabus documents are available?",
+            "What are the ECE placement opportunities at DSCE?",
+        ],
+    ),
+    (
+        ("ise", "information science"),
+        [
+            "Who are the faculty members and HOD in the ISE department?",
+            "What subjects are in the ISE 3rd and 4th semester scheme?",
+            "What are the placement packages for CSE and ISE students?",
+            "How can I contact the ISE department office?",
+        ],
+    ),
+    (
+        ("cse", "computer science", "faculty", "professor", "lab", "laboratory", "hod"),
+        [
+            "Who are the faculty members in the CSE department?",
+            "What laboratories and research centres does the CSE department have?",
+            "What are the CSE placement statistics from 2021-25?",
+            "Tell me about the Point Blank coding club at DSCE",
+        ],
+    ),
+    (
+        ("scholarship", "scholarships", "ssp", "nsp", "vidyasiri"),
+        [
+            "What scholarships are available to DSCE students?",
+            "What are the scholarship application deadlines at DSCE?",
+            "How do I contact the DSCE Scholarship Section?",
+            "What documents are needed for fee or scholarship verification?",
+        ],
+    ),
+    (
+        ("exam", "attendance", "iat", "nsar", "cie", "see", "coe", "backlog", "revaluation"),
+        [
+            "What happens if my attendance drops below 75% or 85%?",
+            "How are CIE and SEE marks calculated in VTU autonomous?",
+            "How does the fast-track summer semester work for backlogs?",
+            "What are the dates in the 2026-27 UG Calendar of Events?",
+        ],
+    ),
+    (
+        ("fee", "fees", "comedk", "comed-k", "cet", "kea", "pgcet", "management", "quota", "admission"),
+        [
             "What documents are required during reporting at DSCE?",
             "What is the hostel fee structure for 1st year?",
-            "How do I pay the fees online or at the Fee Section?"
-        ]
-    elif any(k in q_lower for k in ["hostel", "mess", "food", "room", "curfew"]):
-        return [
+            "How do I pay the fees online or at Building 1 Room 206?",
+            "What is the difference between DSCE, DSU, and DSATM?",
+        ],
+    ),
+    (
+        ("hostel", "mess", "food", "room", "curfew", "outpass", "warden"),
+        [
             "What are the curfew timings for boys and girls hostels?",
+            "What are the mess meal timings and menu rules?",
+            "What is the procedure for an overnight hostel outpass?",
             "Are there good PGs available near Kumaraswamy Layout?",
-            "What is the procedure for an overnight hostel outpass?"
-        ]
-    elif any(k in q_lower for k in ["placement", "package", "salary", "recruit", "companies"]):
-        return [
+        ],
+    ),
+    (
+        ("placement", "package", "salary", "recruit", "companies", "point blank", "cil"),
+        [
             "What is the minimum CGPA required for placement eligibility?",
+            "What are the CSE placement statistics and highest packages?",
             "Tell me about the Point Blank coding club",
-            "What role does CIL play in placement training?"
-        ]
-    elif any(k in q_lower for k in ["exam", "attendance", "iat", "nsar", "calendar"]):
-        return [
-            "What happens if my attendance falls below 75%?",
-            "How are CIE and SEE marks calculated?",
-            "When are the semester end exams for odd semesters?"
-        ]
-    elif any(k in q_lower for k in ["bus", "metro", "reach", "route", "commute", "travel", "address", "location", "stop", "station"]):
-        return [
+            "What role does CIL play in placement training?",
+        ],
+    ),
+    (
+        ("library", "book", "journal", "grievance", "ragging", "committee", "naac", "nba", "nirf"),
+        [
+            "What are the library timings and digital services at DSCE?",
+            "What is DSCE's NAAC grade and NIRF ranking status?",
+            "How do I reach the Grievance Redressal or Anti-Ragging cell?",
+            "What is the contact directory for DSCE campus offices?",
+        ],
+    ),
+    (
+        ("bus", "metro", "reach", "route", "commute", "travel", "address", "location", "stop", "station", "15-e"),
+        [
             "What is the nearest Green Line metro station to DSCE?",
             "Which BMTC bus goes directly to Dayananda Sagar gate?",
-            "What is the difference between DSCE, DSU, and DSATM?"
-        ]
-    elif any(k in q_lower for k in ["dsu", "dsatm", "institution", "difference", "campus"]):
-        return [
             "What is the difference between DSCE, DSU, and DSATM?",
-            "What is the exact postal address of DSCE campus?",
-            "Are placements combined across DSCE, DSU, and DSATM?"
-        ]
-    else:
-        return [
-            "What is the exact address of DSCE and nearest metro station?",
-            "What is the difference between DSCE, DSU, and DSATM?",
-            "What are the B.E. COMEDK fee details for 2026-27?"
-        ]
+            "What are the hostel options near DSCE campus?",
+        ],
+    ),
+    (
+        ("dsu", "dsatm", "institution", "difference", "sister"),
+        [
+            "What is the exact postal address and KCET code of DSCE?",
+            "Are placements combined across DSCE, DSU, and DSATM?",
+            "What are the B.E. COMED-K and KEA fees for DSCE 2026-27?",
+            "How do I reach DSCE campus via Namma Metro?",
+        ],
+    ),
+]
+
+
+def extract_suggestions_from_answer(raw_answer: Optional[str]) -> tuple[Optional[str], List[str]]:
+    """Strip <SUGGESTIONS> block from LLM output and return (clean_answer, suggestions)."""
+    if not raw_answer:
+        return raw_answer, []
+
+    match = _SUGGESTIONS_BLOCK_RE.search(raw_answer)
+    if not match:
+        # Also remove any partial unclosed <SUGGESTIONS> tag if truncated
+        cleaned = re.sub(r"<SUGGESTIONS>.*$", "", raw_answer, flags=re.IGNORECASE | re.DOTALL).strip()
+        return cleaned, []
+
+    block = match.group(1)
+    clean_answer = (raw_answer[:match.start()] + raw_answer[match.end():]).strip()
+
+    suggestions: List[str] = []
+    for line in block.splitlines():
+        item = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"').strip("'")
+        if item and len(item) >= 8 and item not in suggestions:
+            suggestions.append(item)
+
+    return clean_answer, suggestions[:3]
+
+
+def _is_redundant_suggestion(suggestion: str, query: str) -> bool:
+    """Return True if a candidate suggestion basically repeats the user's current query."""
+    q_words = set(re.findall(r"[a-z0-9]+", query.lower())) - {"what", "is", "the", "are", "for", "at", "in", "of", "and", "or", "how", "when", "where", "tell", "me", "about", "dsce"}
+    s_words = set(re.findall(r"[a-z0-9]+", suggestion.lower())) - {"what", "is", "the", "are", "for", "at", "in", "of", "and", "or", "how", "when", "where", "tell", "me", "about", "dsce"}
+    if not q_words or not s_words:
+        return False
+    overlap = len(q_words & s_words) / min(len(q_words), len(s_words))
+    return overlap >= 0.75
+
+
+def generate_suggested_questions(
+    query: str,
+    answer: str,
+    sources: Optional[List[Any]] = None,
+) -> List[str]:
+    """Generate 3 contextual follow-up questions using query, retrieved sources, and answer."""
+    source_parts: List[str] = []
+    if sources:
+        for s in sources:
+            if isinstance(s, dict):
+                source_parts.append(f"{s.get('title', '')} {s.get('section', '')}")
+            else:
+                source_parts.append(f"{getattr(s, 'title', '')} {getattr(s, 'section', '')}")
+
+    # Weight query + source titles strongly, then answer text
+    primary_signal = f"{query} {' '.join(source_parts)}".lower()
+    full_signal = f"{primary_signal} {answer[:500]}".lower()
+
+    candidates: List[str] = []
+    for signal in (primary_signal, full_signal):
+        for keywords, pool in _TOPIC_SUGGESTIONS:
+            if any(k in signal for k in keywords):
+                for q in pool:
+                    if q not in candidates and not _is_redundant_suggestion(q, query):
+                        candidates.append(q)
+                if len(candidates) >= 3:
+                    return candidates[:3]
+
+    defaults = [
+        "What is the 1st year B.E. COMED-K fee for 2026-27?",
+        "What are the dates in the 2026-27 UG Calendar of Events?",
+        "What is the difference between DSCE, DSU, and DSATM?",
+        "What is the exact address of DSCE and nearest metro station?",
+    ]
+    for d in defaults:
+        if d not in candidates and not _is_redundant_suggestion(d, query):
+            candidates.append(d)
+    return candidates[:3]
 
 
 @app.get("/api/health")
@@ -393,7 +603,6 @@ def chat_endpoint(req: ChatRequest):
 
     # Format multi-turn conversation history (keeping last 6 messages / 3 full turns)
     history = session_store.get(session_id, [])
-    history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
 
     # Contextualize retrieval query using conversation history for follow-up references
     retrieval_query = contextualize_retrieval_query(query, history)
@@ -468,8 +677,9 @@ def chat_endpoint(req: ChatRequest):
         query=query
     )
 
-    # 3. Generate Answer
-    answer = call_llm(full_prompt)
+    # 3. Generate Answer (and parse inline contextual suggestions if provided by LLM)
+    raw_answer = call_llm(full_prompt)
+    answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
 
     # Fallback response if LLM API is temporarily busy
     if not answer:
@@ -497,8 +707,13 @@ def chat_endpoint(req: ChatRequest):
     if "outside of dsce" in ans_lower or "cannot assist with general" in ans_lower or ("dsce campus assistant" in ans_lower and "cannot assist" in ans_lower):
         sources = []
 
-    # Generate follow-up suggestions
-    suggested = generate_suggested_questions(query, answer)
+    # Use LLM contextual suggestions if present, otherwise topic-aware fallback using query + sources + answer
+    if llm_suggestions and sources:
+        suggested = llm_suggestions
+    elif llm_suggestions and not ("outside of dsce" in ans_lower or "cannot assist" in ans_lower):
+        suggested = llm_suggestions
+    else:
+        suggested = generate_suggested_questions(query, answer, sources)
 
     return ChatResponse(
         answer=answer,

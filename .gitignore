@@ -19,6 +19,7 @@ venv.bak/
 # Vector Database storage
 chroma_db/
 *.sqlite3
+.hf_cache/
 
 # Distribution / packaging
 build/

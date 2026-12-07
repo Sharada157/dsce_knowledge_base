@@ -1,43 +1,56 @@
-# DSCE RAG Chatbot
+# DSCE RAG Chatbot & Campus Assistant
 
-An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for **Dayananda Sagar College of Engineering (DSCE)**, Bengaluru.
+An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for **Dayananda Sagar College of Engineering (DSCE)**, Bengaluru — complete with a responsive campus web portal, an embeddable floating chat widget, and a full-screen AI workbench.
 
-This is an unofficial student project designed to provide instant answers to college admissions, fee structures, academic calendars, examinations, campus facilities, placements, and campus life queries using verified public documents and student-contributed insights.
+> **Live Deployment:** [https://dsce-rag-chatbot.onrender.com](https://dsce-rag-chatbot.onrender.com)
+
+---
+
+## Key Features
+
+- **Grounded RAG Pipeline:** Indexes **28 verified DSCE documents** (official 2026–27 circulars, fee structures, academic calendars, department directories, and 40 peer student FAQs) into **143 contextual chunks** in ChromaDB.
+- **Multi-Turn Conversational Memory:** Resolves follow-up questions and contextual references across turns.
+- **Dynamic Follow-Up Suggestions:** Generates topic-matched next questions based on your previous query, retrieved sources, and answer.
+- **Strict Domain Guardrails:** Keeps answers focused strictly on DSCE topics with verified campus office contact fallbacks when information isn't publicly available.
+- **Responsive Desktop & Mobile UI:**
+  - Official-style DSCE web portal (`/`) with collapsible mobile navigation and embedded floating chat widget (`static/widget.js`).
+  - Full-screen interactive chat workbench (`/chat`) with tested sample prompts, collapsible source citations, and mobile slide-out drawer.
 
 ---
 
 ## Architecture Overview
 
 ```
-[User Query]
-     │
-     ▼
-[Plain HTML/JS Chat Widget]
-     │
-     ▼
-[FastAPI Backend] ──> [ChromaDB Vector Store] (all-MiniLM-L6-v2 embeddings)
-     │                        │
-     ▼                        ▼
-[LLM (Groq LPUs / Gemini)] <── [Retrieved Chunks + Source URLs]
-     │
-     ▼
-[Response with Verified Citations + Suggested Questions]
+[User Query (Web Portal / Floating Widget / Full-Screen /chat)]
+                          │
+                          ▼
+             [FastAPI Backend (main.py)]
+                 │                │
+                 ▼                ▼
+      [ChromaDB Vector Store]   [Multi-Turn Memory]
+      (all-MiniLM-L6-v2)
+                 │
+                 ▼
+  [LLM (Groq -> Gemini -> Ollama -> Extractive Fallback)]
+                 │
+                 ▼
+[Markdown Answer + Verified Citations + Topic Suggestions]
 ```
 
 ## Tech Stack
-- **Vector Database:** ChromaDB (persistent local vector storage)
-- **Embeddings:** `all-MiniLM-L6-v2` via `sentence-transformers`
-- **Primary LLM:** Groq API (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`) – Sub-2 second generation
-- **Secondary LLM:** Google Gemini API (`gemini-3.5-flash-lite`)
-- **Backend:** FastAPI (Python 3.11) with CORS & streaming support
-- **Frontend:** Responsive vanilla HTML/CSS/JavaScript with Marked.js
-- **Data Sources:** 17 official DSCE circulars & 40 peer student Q&As
+
+- **Backend:** FastAPI (`uvicorn`), Pydantic
+- **Vector Store & Embeddings:** ChromaDB + `sentence-transformers/all-MiniLM-L6-v2`
+- **LLM Providers:** Groq API (Primary), Google Gemini API (Secondary), Ollama (Optional local fallback)
+- **Frontend:** Responsive HTML/CSS/JavaScript (`static/index.html`, `static/chat.html`, `static/widget.js`) with Marked.js
+- **Deployment:** Render (`render.yaml`) & Docker (`Dockerfile`)
 
 ---
 
 ## Quick Start (Run Locally)
 
 ### 1. Clone & Set Up Environment
+**Windows (PowerShell):**
 ```powershell
 git clone https://github.com/Sharada157/dsce_knowledge_base.git
 cd dsce_knowledge_base
@@ -46,70 +59,89 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 2. Configure API Keys
-Copy the example environment template and add your Groq or Gemini API key:
-```powershell
-cp .env.example .env
-# Edit .env and paste your GROQ_API_KEY or GEMINI_API_KEY
+**macOS / Linux:**
+```bash
+git clone https://github.com/Sharada157/dsce_knowledge_base.git
+cd dsce_knowledge_base
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-### 3. Ingest Knowledge Base
+### 2. Configure API Keys
+Copy the example environment file and add your Groq or Gemini API key:
+```powershell
+cp .env.example .env
+# Edit .env and set GROQ_API_KEY and/or GEMINI_API_KEY
+```
+
+### 3. Build the Vector Index
 ```powershell
 python ingest.py
 ```
 
-### 4. Start the Server
+### 4. Start the Web App
+With the virtual environment activated:
 ```powershell
 uvicorn main:app --reload --port 8000
 ```
-Open your browser at **[http://127.0.0.1:8000](http://127.0.0.1:8000)** to test the chatbot!
-Explore interactive OpenAPI docs at **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**.
+
+Or run directly from the project root without activating `.venv` (Windows PowerShell):
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+```
+
+Once running, open in your browser:
+- **Campus Web Portal & Widget:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- **Full-Screen AI Chat:** [http://127.0.0.1:8000/chat](http://127.0.0.1:8000/chat)
+- **Interactive API Docs (Swagger):** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
 ---
 
-## Cloud Deployment (Day 3)
+## Deployment
 
-### Option A: 1-Click Free Deployment on Streamlit Cloud (Recommended for Sharing)
-1. Go to [Streamlit Community Cloud](https://share.streamlit.io/) and sign in with GitHub.
-2. Click **Create app** &rarr; **I already have an app**.
-3. Select your repository:
-   - **Repository:** `Sharada157/dsce_knowledge_base`
-   - **Branch:** `main`
-   - **Main file path:** `app.py`
-4. Click **Advanced settings** &rarr; **Secrets** and paste:
-   ```toml
-   GROQ_API_KEY = "your_groq_api_key_here"
-   ```
-5. Click **Deploy!** Your app will be live with a permanent URL (e.g. `https://dsce-campus-assistant.streamlit.app`) that you can share with anyone!
-
-### Option B: Free Deployment on Render
-1. Push your code to GitHub.
+### Option A: Render (Blueprint — Free Tier Ready)
+1. Push your repository to GitHub.
 2. Go to [Render Dashboard](https://dashboard.render.com/) &rarr; **New +** &rarr; **Blueprint**.
-3. Select your repository `dsce_knowledge_base`. Render will automatically detect `render.yaml`.
-4. Enter your `GROQ_API_KEY` and/or `GEMINI_API_KEY` when prompted in the environment variables form.
-5. Click **Apply** to deploy.
+3. Select the repository `dsce_knowledge_base` (`main` branch). Render automatically detects `render.yaml` and configures CPU-only PyTorch and single-threaded memory limits for the 512 MB free tier.
+4. Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` when prompted, then click **Apply**.
 
-### Option C: Docker Container
-Build and run anywhere with Docker:
+### Option B: Docker
 ```bash
 docker build -t dsce-rag-chatbot .
 docker run -p 8000:8000 -e GROQ_API_KEY="your_key" dsce-rag-chatbot
 ```
 
+---
+
 ## Project Structure
+
 ```
 dsce_knowledge_base/
-├── dsce_knowledge_base/       # Curated Markdown knowledge base
-│   ├── 01_admissions/         # Fee structures (KEA, COMEDK, Management, PG)
-│   ├── 02_academics/          # Calendars, exam circulars & regulations
-│   ├── 03_campus_placements/  # Contacts, library, scholarships, placement data
-│   ├── 04_accreditation/      # NAAC, NBA, NIRF, AICTE approvals
-│   └── 05_student_faq/        # 40 authentic student Q&As (campus life, fests, hostels)
-├── ingest.py                  # Chunking, metadata tagging & vector ingestion
-├── main.py                    # FastAPI application & RAG query endpoint
-├── requirements.txt           # Python dependencies
-└── static/                    # Frontend chat widget UI
+├── dsce_knowledge_base/           # Curated Markdown knowledge base (28 docs)
+│   ├── 01_admissions/             # Admissions overview & 2026–27 fee structures (KEA, COMED-K, Mgmt, PG)
+│   ├── 02_academics/              # UG calendar, exam section, syllabi & scheme index
+│   ├── 03_campus_placements/      # Campus contacts, library, scholarships, placements, committees
+│   ├── 04_accreditation/          # NAAC, NBA, IQAC, NIRF reports & approvals
+│   ├── 05_departments/            # CSE, ECE, and ISE overviews, faculty directories & labs
+│   ├── 06_student_faq/            # 40 student-contributed FAQs (hostels, clubs, commute, exams)
+│   ├── _manifest.csv              # Source URLs, types, and metadata index
+│   └── README.md                  # Knowledge base coverage & data notes
+├── static/                        # Frontend web portal & chat UI
+│   ├── index.html                 # Responsive DSCE campus portal
+│   ├── chat.html                  # Full-screen & embedded AI chat interface
+│   └── widget.js                  # Embeddable floating chat widget
+├── .env.example                   # Environment variable template
+├── .gitignore                     # Git ignore rules
+├── Dockerfile                     # Container build definition
+├── ingest.py                      # Markdown chunking & ChromaDB ingestion pipeline
+├── main.py                        # FastAPI server, RAG pipeline & API endpoints
+├── README.md                      # Project documentation
+├── render.yaml                    # Render Blueprint deployment configuration
+└── requirements.txt               # Python dependencies
 ```
 
+---
+
 ## Disclaimer
-*This is an unofficial student project. Information is aggregated from public DSCE pages and peer student experiences. Please verify critical admission and fee details with the official DSCE admissions office.*
+*This is an unofficial student-built project. Information is compiled from public DSCE documents and peer student experiences. Always verify critical admission, fee, and examination details with the official DSCE offices.*

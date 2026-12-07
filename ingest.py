@@ -16,6 +16,27 @@ COLLECTION_NAME = "dsce_knowledge_base"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 DOCS_DIR = Path("./dsce_knowledge_base").resolve()
 
+# Environment configuration for low-memory builds
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
+# Pin cache inside project directory so Render persists it from build container to runtime container
+PROJECT_CACHE = Path("./.hf_cache").resolve()
+PROJECT_CACHE.mkdir(exist_ok=True)
+os.environ["HF_HOME"] = str(PROJECT_CACHE)
+os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(PROJECT_CACHE)
+os.environ["TRANSFORMERS_CACHE"] = str(PROJECT_CACHE)
+
+_hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+if _hf_cache_dir.exists():
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+
 
 def parse_frontmatter(content: str) -> tuple[Dict[str, str], str]:
     """Extract YAML front-matter and remaining markdown body."""
@@ -205,7 +226,8 @@ def ingest_to_chroma():
     
     # Use sentence-transformers all-MiniLM-L6-v2
     embedding_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
-        model_name=EMBEDDING_MODEL
+        model_name=EMBEDDING_MODEL,
+        device="cpu",
     )
 
     # Recreate collection to prevent stale or duplicate entries

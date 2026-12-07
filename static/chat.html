@@ -39,6 +39,7 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
     }
 
@@ -110,11 +111,11 @@
     .chat-layout {
       display: flex;
       flex: 1;
+      min-height: 0;
       max-width: 1200px;
       width: 100%;
       margin: 0 auto;
       overflow: hidden;
-      height: calc(100vh - 65px);
     }
 
     /* Left Sidebar: Sample Questions & Docs */
@@ -472,14 +473,122 @@
       40% { transform: scale(1); }
     }
 
+    .mobile-topics-btn {
+      display: none;
+      background: #eff6ff;
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 40;
+    }
+    .sidebar-backdrop.active {
+      display: block;
+    }
+
     @media (max-width: 768px) {
-      .sidebar { display: none; }
-      .message-row { max-width: 95%; }
+      header {
+        padding: 0.6rem 0.85rem;
+        gap: 0.5rem;
+      }
+      .brand-logo {
+        width: 34px;
+        height: 34px;
+        font-size: 1rem;
+        border-radius: 8px;
+        flex-shrink: 0;
+      }
+      .brand-text h1 {
+        font-size: 0.95rem;
+      }
+      .brand-text p,
+      .badge-unofficial {
+        display: none;
+      }
+      .header-links {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-shrink: 0;
+      }
+      .header-links a {
+        margin-left: 0;
+        font-size: 0.78rem;
+      }
+      .header-link-desktop {
+        display: none;
+      }
+      .mobile-topics-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+      }
+      .sidebar {
+        display: none;
+        position: fixed;
+        top: 55px;
+        bottom: 0;
+        left: 0;
+        width: min(85vw, 310px);
+        z-index: 50;
+        box-shadow: 4px 0 24px rgba(15, 23, 42, 0.25);
+      }
+      .sidebar.mobile-open {
+        display: flex;
+      }
+      .messages-container {
+        padding: 0.85rem;
+        gap: 0.9rem;
+      }
+      .message-row {
+        max-width: 96%;
+        gap: 0.5rem;
+      }
+      .avatar {
+        width: 28px;
+        height: 28px;
+        font-size: 0.72rem;
+      }
+      .message-content {
+        padding: 0.7rem 0.9rem;
+        font-size: 0.88rem;
+        min-width: 0;
+        overflow-wrap: break-word;
+        word-break: break-word;
+      }
+      .input-footer {
+        padding: 0.65rem 0.75rem;
+      }
+      .input-form {
+        gap: 0.5rem;
+      }
+      .chat-input {
+        min-width: 0;
+        padding: 0.6rem 0.95rem;
+        font-size: 16px;
+      }
+      .send-btn {
+        padding: 0.6rem 1.05rem;
+        font-size: 0.88rem;
+        flex-shrink: 0;
+      }
     }
 
     /* Embedded Widget Mode Styles */
     body.embedded-mode {
       height: 100vh !important;
+      height: 100dvh !important;
       width: 100vw !important;
       background: #ffffff !important;
       overflow: hidden !important;
@@ -488,6 +597,7 @@
     body.embedded-mode .sidebar { display: none !important; }
     body.embedded-mode .chat-layout {
       height: 100vh !important;
+      height: 100dvh !important;
       width: 100% !important;
       max-width: 100% !important;
       margin: 0 !important;
@@ -498,6 +608,7 @@
       box-shadow: none !important;
       border: none !important;
       height: 100vh !important;
+      height: 100dvh !important;
       width: 100% !important;
     }
 
@@ -710,6 +821,17 @@
       padding: 0.5rem 0.95rem !important;
       font-size: 0.85rem !important;
     }
+
+    @media (max-width: 600px) {
+      body.embedded-mode .size-presets,
+      body.embedded-mode #maximizeBtn {
+        display: none !important;
+      }
+      body.embedded-mode .chat-input {
+        font-size: 16px !important;
+        min-width: 0 !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -724,14 +846,18 @@
       </div>
     </div>
     <div class="header-links">
-      <a href="/docs" target="_blank">API Docs</a>
-      <a href="https://www.dsce.edu.in" target="_blank">Official Site ↗</a>
+      <button type="button" class="mobile-topics-btn" id="mobileTopicsBtn" onclick="toggleMobileSidebar()">☰ Topics</button>
+      <a href="/">← Home</a>
+      <a href="/docs" target="_blank" class="header-link-desktop">API Docs</a>
+      <a href="https://www.dsce.edu.in" target="_blank" class="header-link-desktop">Official Site ↗</a>
     </div>
   </header>
 
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()"></div>
+
   <div class="chat-layout">
     <!-- Left Sidebar with Sample Tested Questions -->
-    <aside class="sidebar">
+    <aside class="sidebar" id="chatSidebar">
       <div>
         <h2>Tested Questions</h2>
         <div class="quick-list">
@@ -1070,6 +1196,7 @@
 
     async function askQuestion(query) {
       if (!query.trim()) return;
+      closeMobileSidebar();
 
       addMessage("user", query);
       chatInput.value = "";
@@ -1103,7 +1230,27 @@
         addMessage("assistant", "⚠️ Server connection failed. Please ensure the FastAPI backend is running.");
       } finally {
         sendBtn.disabled = false;
-        chatInput.focus();
+        if (window.innerWidth > 768) {
+          chatInput.focus();
+        }
+      }
+    }
+
+    function toggleMobileSidebar() {
+      const sidebar = document.getElementById("chatSidebar");
+      const backdrop = document.getElementById("sidebarBackdrop");
+      if (sidebar && backdrop) {
+        sidebar.classList.toggle("mobile-open");
+        backdrop.classList.toggle("active");
+      }
+    }
+
+    function closeMobileSidebar() {
+      const sidebar = document.getElementById("chatSidebar");
+      const backdrop = document.getElementById("sidebarBackdrop");
+      if (sidebar && backdrop) {
+        sidebar.classList.remove("mobile-open");
+        backdrop.classList.remove("active");
       }
     }
 
