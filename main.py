@@ -121,7 +121,10 @@ CAMPUS_KEYWORDS = {
     "building", "room", "counter", "challan", "eligibility", "documents", "verification",
     "calendar", "calander", "academic", "schedule", "faculty", "professor", "professors",
     "lab", "labs", "laboratory", "laboratories", "scheme", "curriculum", "grievance",
-    "ragging", "anti-ragging", "committee", "committees", "research", "department", "departments"
+    "ragging", "anti-ragging", "committee", "committees", "research", "department", "departments",
+    "phd", "doctoral", "fellowship", "m.sc", "specialisations", "specializations",
+    "iedc", "incubation", "startup", "startups", "sports", "fitness", "athletics",
+    "counselling", "counseling", "aicte", "disclosure", "trust", "mgvp", "history", "photography"
 }
 
 OUT_OF_DOMAIN_PATTERNS = [
@@ -343,6 +346,60 @@ _TOPIC_SUGGESTIONS = [
         ],
     ),
     (
+        ("aiml", "artificial intelligence"),
+        [
+            "Who is the HOD and what is the vision of the AIML department?",
+            "What are the PEOs and PSOs for the AIML program?",
+            "What are the management quota fees for CSE and AIML?",
+            "What coding clubs and labs support AI/ML students at DSCE?",
+        ],
+    ),
+    (
+        ("mca", "master of computer applications"),
+        [
+            "Who is the HOD of the MCA department at DSCE?",
+            "What is the PGCET fee structure and admission process for MCA?",
+            "What are the PEOs, POs, and PSOs for the MCA program?",
+            "What placement training is offered for PG students?",
+        ],
+    ),
+    (
+        ("phd", "doctoral", "fellowship", "research centre"),
+        [
+            "What is the DSCE Doctoral Fellowship 2025 eligibility and stipend?",
+            "Which departments are recognized VTU Research Centres at DSCE?",
+            "How do I apply for Ph.D. or M.Sc. (Engg.) admissions at DSCE?",
+            "What B.E. and M.Tech programs are offered at DSCE?",
+        ],
+    ),
+    (
+        ("iedc", "incubation", "startup", "entrepreneurship", "derbi"),
+        [
+            "What support does DSCE IEDC provide for student startups?",
+            "How does DERBI Foundation / incubation at DSCE work?",
+            "What student clubs and technical societies are active on campus?",
+            "How can students participate in hackathons and innovation cells?",
+        ],
+    ),
+    (
+        ("sports", "fitness", "athletics", "gym", "counselling", "counseling", "club", "photography"),
+        [
+            "What sports and fitness facilities are available at DSCE?",
+            "What student clubs and cultural activities exist on campus?",
+            "What services does the DSCE Counselling Centre provide?",
+            "Tell me about the Point Blank coding club and FURORE fest",
+        ],
+    ),
+    (
+        ("aicte", "mandatory disclosure", "trust", "mgvp", "history", "principal", "administrative"),
+        [
+            "What is the history of DSCE and the MGVP Trust?",
+            "What infrastructure and computing facilities are in AICTE Disclosure 2025?",
+            "Who are the key administrative contacts at DSCE?",
+            "What is DSCE's NAAC grade, NIRF rank, and VTU autonomous status?",
+        ],
+    ),
+    (
         ("ece", "electronics"),
         [
             "Who are the faculty members and HOD in the ECE department?",
@@ -491,12 +548,13 @@ def generate_suggested_questions(
             else:
                 source_parts.append(f"{getattr(s, 'title', '')} {getattr(s, 'section', '')}")
 
-    # Weight query + source titles strongly, then answer text
-    primary_signal = f"{query} {' '.join(source_parts)}".lower()
-    full_signal = f"{primary_signal} {answer[:500]}".lower()
+    # Priority tiers: 1) user's explicit query, 2) top retrieved source, 3) all sources + answer
+    query_signal = query.lower()
+    top_source_signal = f"{query_signal} {source_parts[0].lower() if source_parts else ''}"
+    full_signal = f"{query_signal} {' '.join(source_parts)} {answer[:500]}".lower()
 
     candidates: List[str] = []
-    for signal in (primary_signal, full_signal):
+    for signal in (query_signal, top_source_signal, full_signal):
         for keywords, pool in _TOPIC_SUGGESTIONS:
             if any(k in signal for k in keywords):
                 for q in pool:
