@@ -8,7 +8,7 @@ An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for
 
 ## Key Features
 
-- **Grounded RAG Pipeline:** Indexes **28 verified DSCE documents** (official 2026–27 circulars, fee structures, academic calendars, department directories, and 40 peer student FAQs) into **143 contextual chunks** in ChromaDB.
+- **Grounded RAG Pipeline:** Indexes **43 verified DSCE documents** (official 2026–27 circulars, fee structures, academic calendars, AICTE disclosures, department directories, campus facilities, and 40 peer student FAQs) into **182 contextual chunks** in ChromaDB.
 - **Multi-Turn Conversational Memory:** Resolves follow-up questions and contextual references across turns.
 - **Dynamic Follow-Up Suggestions:** Generates topic-matched next questions based on your previous query, retrieved sources, and answer.
 - **Strict Domain Guardrails:** Keeps answers focused strictly on DSCE topics with verified campus office contact fallbacks when information isn't publicly available.
@@ -118,13 +118,14 @@ docker run -p 8000:8000 -e GROQ_API_KEY="your_key" dsce-rag-chatbot
 
 ```
 dsce_knowledge_base/
-├── dsce_knowledge_base/           # Curated Markdown knowledge base (28 docs)
-│   ├── 01_admissions/             # Admissions overview & 2026–27 fee structures (KEA, COMED-K, Mgmt, PG)
+├── dsce_knowledge_base/           # Curated Markdown knowledge base (43 docs)
+│   ├── 01_admissions/             # Admissions, Ph.D fellowship, M.Tech specialisations & 2026–27 fees
 │   ├── 02_academics/              # UG calendar, exam section, syllabi & scheme index
-│   ├── 03_campus_placements/      # Campus contacts, library, scholarships, placements, committees
+│   ├── 03_campus_placements/      # Campus contacts, hostels, IEDC, sports, library, scholarships, placements
 │   ├── 04_accreditation/          # NAAC, NBA, IQAC, NIRF reports & approvals
-│   ├── 05_departments/            # CSE, ECE, and ISE overviews, faculty directories & labs
-│   ├── 06_student_faq/            # 40 student-contributed FAQs (hostels, clubs, commute, exams)
+│   ├── 05_departments/            # AIML, CSE, ECE, ISE & MCA overviews, faculty directories & labs
+│   ├── 06_institution/            # DSCE profile, history/MGVP trust, Principal, AICTE disclosure & offices
+│   ├── 07_student_faq/            # 40 student-contributed FAQs (hostels, clubs, commute, exams)
 │   ├── _manifest.csv              # Source URLs, types, and metadata index
 │   └── README.md                  # Knowledge base coverage & data notes
 ├── static/                        # Frontend web portal & chat UI

@@ -4,21 +4,30 @@ file,title,source_url,source_type,chars
 01_admissions/fees-be-kea-cet-quota-2026-27.md,1st Year B.E. KEA/CET Quota: Admission Process and Fee Details 2026-27,https://www.dsce.edu.in/images/Home/admissions/2026_27/DSCE_KEA_26-27.pdf,pdf,2404
 01_admissions/fees-be-management-quota-2026-27.md,1st Year B.E. Management Quota: Tuition Fees and Eligibility 2026-27,https://www.dsce.edu.in/images/Home/admissions/2026_27/REVISED_BE_MNGT_FEE.pdf,pdf,2955
 01_admissions/fees-pg-mba-mca-mtech-pgcet-2026-27.md,"MBA, MCA and M.Tech PGCET Quota: Admission Process and Fee Details 2026-27",https://www.dsce.edu.in/images/Home/admissions/2026_27/PG_Fee_Structure.pdf,pdf,2644
+01_admissions/phd-doctoral-fellowship-2025.md,DSCE Doctoral Fellowship 2025 (Ph.D research scholars) and Research Centres,https://www.dsce.edu.in/research/phd-fellowship,html,1732
+01_admissions/programs-offered-and-mtech-specialisations.md,"Programs Offered: B.E., M.Tech Specialisations, MBA, MCA, M.Sc. (Engg.)/Ph.D",https://www.dsce.edu.in/admissions/course-eligibility,html,1231
 02_academics/ece-sem4-scheme-2019-20-historical.md,"ECE IV Semester Scheme, 2019/20 Scheme, 2020-24 Batch (HISTORICAL document, Jan to Jun 2022)",https://www.dsce.edu.in/images/ECE/syllabus/BE_ECE_Sem_4_Jan.pdf,pdf,3539
 02_academics/examination-section.md,"Examination Section: Overview, Circulars and Contact",https://www.dsce.edu.in/exam-section,html,3228
 02_academics/official-document-index.md,Index of Official DSCE Documents and PDFs Discovered (not yet parsed),https://www.dsce.edu.in/admissions,html,4194
 02_academics/syllabus-3rd-4th-sem-availability-by-branch.md,"3rd and 4th Semester Scheme and Syllabus: What Is Publicly Available (CSE, AIML, ISE, ECE and others)",https://www.dsce.edu.in/academics/ug/ece,html,5096
 02_academics/ug-calendar-of-events-2026-27.md,"UG Calendar of Events 2026-27 (1st, 3rd, 5th and 7th Semester)",https://www.dsce.edu.in/images/Pdf/CoE_-_135__7_2026.pdf,pdf,3933
+03_campus_placements/clubs-and-student-activities.md,Student Clubs and Activities (Photography Club and other club pages),https://www.dsce.edu.in/activities/student-activities/dsce-clubs,html,2066
 03_campus_placements/contacts-directory.md,"Contact Directory: Offices, Hostels, Fee, Scholarship, Library, Placement and HODs",https://www.dsce.edu.in/contact-us,html,3851
+03_campus_placements/counselling-centre.md,Counselling Centre: Services,https://www.dsce.edu.in/facilities/counselling-center,html,1229
 03_campus_placements/grievance-and-statutory-committees.md,"Grievance Redressal, Anti-Ragging and Statutory Committees",https://www.dsce.edu.in/about/statutory-committee/committee-members,html,3088
+03_campus_placements/hostel-and-accommodation.md,"Hostel and Accommodation: Hostels, Facilities, Rules",https://dayanandasagar.edu/admissions/2-uncategorised/14-accommodation,html,2833
+03_campus_placements/innovation-iedc-and-incubation.md,"IEDC: Innovation and Entrepreneurship Development Centre, Incubation and Startups",https://www.dsce.edu.in/innovation/iedc,html,2637
 03_campus_placements/library.md,"Library: Timings, Collection and Services",https://www.dsce.edu.in/facilities/library,html,1753
+03_campus_placements/placement-training-and-campus-hiring.md,Placement Training Programs and Campus Hiring Facts,https://www.dsce.edu.in/placements/placements-training,html,1928
 03_campus_placements/placements-cse-statistics.md,CSE Department Placement Statistics 2021-22 to 2024-25,https://www.dsce.edu.in/computer-science-engineering/placements-cse,html,1150
 03_campus_placements/placements-overview.md,"Placements: Overview, Training and Contact",https://www.dsce.edu.in/placements,html,2227
 03_campus_placements/scholarship-deadlines-and-gaps.md,Scholarship Application Deadlines: What the DSCE Website Does and Does Not Publish,https://www.dsce.edu.in/facilities/scholarships-details,html,2500
 03_campus_placements/scholarships.md,Scholarships Available to DSCE Students,https://www.dsce.edu.in/facilities/scholarships-details,html,4669
+03_campus_placements/sports-and-fitness.md,Sports and Fitness Facilities and Achievements,https://www.dsce.edu.in/facilities/athletics-fitness,html,1927
 04_accreditation/accreditation-summary.md,"Accreditation and Approvals Summary (NAAC, NBA, AICTE, UGC, VTU)",https://www.dsce.edu.in/about/about-us,html,2002
 04_accreditation/naac-and-iqac.md,NAAC Accreditation and Internal Quality Assurance Cell (IQAC),https://www.dsce.edu.in/about/iqac,html,2966
 04_accreditation/nirf-reports.md,"NIRF Reports (2024, 2025, 2026)",https://www.dsce.edu.in/documents/accreditations/nirf,html,1152
+05_departments/aiml-department-overview.md,"AIML Department Overview: HOD, Vision, Mission, PEO, PSO, News",https://www.dsce.edu.in/academics/ug/aiml,html,2851
 05_departments/cse-department-overview.md,"CSE Department Overview: Vision, Mission, PEO, PSO, Centres, Research",https://www.dsce.edu.in/academics/ug/computer-science-engineering,html,3662
 05_departments/cse-faculty-directory.md,"CSE Department Faculty Directory (names, designations, qualifications)",https://www.dsce.edu.in/computer-science-engineering/faculty-cse,html,4231
 05_departments/cse-labs-and-facilities.md,CSE Department Laboratories and Facilities,https://www.dsce.edu.in/computer-science-engineering/facilities-cse,html,2420
@@ -26,4 +35,10 @@ file,title,source_url,source_type,chars
 05_departments/ece-labs-and-facilities.md,ECE Department Laboratories (room-wise),https://www.dsce.edu.in/electronics-and-communication/facilities-ece,html,1317
 05_departments/ise-faculty-directory.md,"ISE Department Faculty Directory (names, designations, qualifications)",https://www.dsce.edu.in/information-science-engineering/ise-faculty,html,2150
 05_departments/ise-program-overview-and-scheme.md,ISE B.E. Program Overview and Semester Scheme (III and IV Semester course titles),https://www.dsce.edu.in/information-science-engineering/ise-be,html,2499
-06_student_faq/student-faq.md,"Student-Contributed Campus FAQ: Culture, Hostels, Academics, Placements & Commute",student-contributed,faq,22221
+05_departments/mca-department-overview.md,"MCA Department: HOD, Vision, Mission, PEO, PO, PSO, Events",https://www.dsce.edu.in/academics/pg/mca,html,2317
+06_institution/about-dsce-profile.md,"About DSCE: Profile, Rankings, Centres and Vision/Mission",https://www.dsce.edu.in/about/about-us,html,2937
+06_institution/administrative-offices-contacts.md,"Administrative Offices: Admissions, HR, Placements, Examination",https://www.dsce.edu.in/about/administrative-offices,html,1393
+06_institution/aicte-mandatory-disclosure-2025.md,"AICTE Mandatory Disclosure 2025: Trust, Admission Policy, Infrastructure, Computing",https://www.dsce.edu.in/images/Home/Approvals/AICTE_Mandatory2025.pdf,pdf,4805
+06_institution/history-and-trust.md,"History and Management Trust (MGVP Trust, Dayananda Sagar Institutions)",https://www.dsce.edu.in/about/history,html,945
+06_institution/principal-message-summary.md,Principal's Message (summary),https://www.dsce.edu.in/about/leadership/principal-message,html,1541
+07_student_faq/student-faq.md,"Student-Contributed Campus FAQ: Culture, Hostels, Academics, Placements & Commute",student-contributed,faq,22221

@@ -24,17 +24,20 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
-# Pin cache inside project directory so Render persists it from build container to runtime container
-PROJECT_CACHE = Path("./.hf_cache").resolve()
-PROJECT_CACHE.mkdir(exist_ok=True)
-os.environ["HF_HOME"] = str(PROJECT_CACHE)
-os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(PROJECT_CACHE)
-os.environ["TRANSFORMERS_CACHE"] = str(PROJECT_CACHE)
-
-_hf_cache_dir = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
-if _hf_cache_dir.exists():
+# Use pre-configured HF_HOME (e.g., Render/Docker) or local home cache if already downloaded;
+# otherwise pin cache to ./.hf_cache so cloud builds persist weights into the runtime container
+_home_hub_cache = Path.home() / ".cache" / "huggingface" / "hub" / f"models--sentence-transformers--{EMBEDDING_MODEL}"
+if os.environ.get("HF_HOME"):
+    Path(os.environ["HF_HOME"]).mkdir(parents=True, exist_ok=True)
+elif _home_hub_cache.exists():
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+else:
+    PROJECT_CACHE = Path("./.hf_cache").resolve()
+    PROJECT_CACHE.mkdir(exist_ok=True)
+    os.environ["HF_HOME"] = str(PROJECT_CACHE)
+    os.environ["SENTENCE_TRANSFORMERS_HOME"] = str(PROJECT_CACHE)
+    os.environ["TRANSFORMERS_CACHE"] = str(PROJECT_CACHE)
 
 
 
