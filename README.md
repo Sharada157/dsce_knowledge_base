@@ -11,7 +11,7 @@ An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for
 - **Grounded RAG Pipeline:** Indexes **43 verified DSCE documents** (official 2026–27 circulars, fee structures, academic calendars, AICTE disclosures, department directories, campus facilities, and 40 peer student FAQs) into **182 contextual chunks** in ChromaDB.
 - **Multi-Turn Conversational Memory:** Resolves follow-up questions and contextual references across turns.
 - **Dynamic Follow-Up Suggestions:** Generates topic-matched next questions based on your previous query, retrieved sources, and answer.
-- **Strict Domain Guardrails:** Keeps answers focused strictly on DSCE topics with verified campus office contact fallbacks when information isn't publicly available.
+- **Strict Domain Guardrails + Selective Career Mode:** Keeps answers focused strictly on DSCE topics with verified campus contact fallbacks, while selectively allowing **latest IT, software, core engineering, and internship job vacancies** via live job feeds, curated Bengaluru/India job portals, and DSCE Placement Cell / CIL context.
 - **Responsive Desktop & Mobile UI:**
   - Official-style DSCE web portal (`/`) with collapsible mobile navigation and embedded floating chat widget (`static/widget.js`).
   - Full-screen interactive chat workbench (`/chat`) with tested sample prompts, collapsible source citations, and mobile slide-out drawer.
@@ -136,6 +136,7 @@ dsce_knowledge_base/
 ├── .gitignore                     # Git ignore rules
 ├── Dockerfile                     # Container build definition
 ├── ingest.py                      # Markdown chunking & ChromaDB ingestion pipeline
+├── jobs_service.py                # Hybrid live IT & engineering job vacancy fetcher + portal links
 ├── main.py                        # FastAPI server, RAG pipeline & API endpoints
 ├── README.md                      # Project documentation
 ├── render.yaml                    # Render Blueprint deployment configuration

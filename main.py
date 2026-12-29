@@ -28,6 +28,12 @@ from dotenv import load_dotenv
 import chromadb
 from chromadb.utils import embedding_functions
 
+from jobs_service import (
+    is_job_vacancy_query,
+    fetch_hybrid_job_vacancies,
+    format_jobs_context,
+)
+
 # Load environment variables (.env)
 load_dotenv()
 
@@ -137,11 +143,12 @@ OUT_OF_DOMAIN_PATTERNS = [
 ]
 
 OUT_OF_DOMAIN_RESPONSE = (
-    "I am specifically designed as the **Dayananda Sagar College of Engineering (DSCE) Campus Assistant**.\n\n"
-    "I can only answer questions related to **DSCE** — including admissions, 2026–27 fee structures, "
-    "VTU autonomous regulations, hostel facilities, campus transit, placements, and student clubs.\n\n"
-    "I cannot assist with general trivia, programming generation tasks, or topics outside of DSCE. "
-    "Please feel free to ask any question regarding DSCE!"
+    "I am specifically designed as the **Dayananda Sagar College of Engineering (DSCE) Campus & Career Assistant**.\n\n"
+    "I can answer questions related to **DSCE** — including admissions, 2026–27 fee structures, "
+    "VTU autonomous regulations, hostel facilities, campus transit, departments, and placements — "
+    "as well as **latest IT, software, and core engineering job vacancies & internships**.\n\n"
+    "I cannot assist with general trivia, programming generation tasks, or unrelated topics. "
+    "Please feel free to ask any question about DSCE or engineering job openings!"
 )
 
 # Contact fallbacks for "I don't know" or out-of-scope queries
@@ -198,6 +205,35 @@ OUTPUT & FORMATTING GUIDELINES:
 
 CONTEXT:
 {context}
+
+CONVERSATION HISTORY:
+{history}
+
+USER QUESTION: {query}
+"""
+
+JOB_SYSTEM_PROMPT_TEMPLATE = """You are the official student-built DSCE Campus & Career Assistant for Dayananda Sagar College of Engineering (DSCE), Bengaluru.
+The user is asking about IT, software, core engineering, or internship job vacancies.
+
+GROUNDING & ACCURACY RULES:
+1. Direct Summary Upfront:
+   - Start with a 1-2 sentence summary addressing the requested role/sector and location.
+2. Live Job Openings (ONLY use verified fetched listings):
+   - Present the roles from LIVE JOB OPENINGS FETCHED RIGHT NOW in a clean Markdown table with columns: `Role | Company | Location | Apply`.
+   - Use Markdown links `[Apply](url)` from the exact Apply URLs provided in context. NEVER invent fake job postings, fake company names, or fake URLs.
+   - Clearly indicate whether a live feed listing is Remote/Global or India/Bengaluru. If no live API openings matched, state that clearly and direct the student to the pre-filtered Bengaluru/India job portal links below.
+3. India / Bengaluru Off-Campus Portals:
+   - List the curated pre-filtered links from CURATED INDIA / BENGALURU JOB PORTAL SEARCH LINKS as clickable Markdown links (`[Portal Name](url)`).
+4. DSCE Placement Cell & CIL Support:
+   - Briefly connect relevant campus placement resources from DSCE PLACEMENT CONTEXT (e.g., Central Placement Cell `+91-80-26663981`, `placement@dayanandasagar.edu`, CIL training).
+5. Contextual Follow-Up Suggestions:
+   - Append exactly 3 short follow-up questions inside `<SUGGESTIONS>` and `</SUGGESTIONS>` tags (one per line starting with `- `, under 75 chars).
+
+LIVE JOBS & PORTAL CONTEXT:
+{jobs_context}
+
+DSCE PLACEMENT CONTEXT:
+{dsce_context}
 
 CONVERSATION HISTORY:
 {history}
@@ -327,6 +363,15 @@ _SUGGESTIONS_BLOCK_RE = re.compile(
 
 # Data-driven fallback follow-ups ordered from most specific to broadest topic
 _TOPIC_SUGGESTIONS = [
+    (
+        ("job", "jobs", "vacancy", "vacancies", "opening", "openings", "hiring", "fresher", "off-campus", "off campus", "internship", "internships"),
+        [
+            "What are the latest software & AI/ML internships in Bengaluru?",
+            "What core ECE / Mechanical engineering job openings are available?",
+            "What is the CSE placement package and top recruiter list at DSCE?",
+            "How does DSCE's CIL and Central Placement Cell help with hiring?",
+        ],
+    ),
     (
         ("calendar", "calander", "odd semester", "even semester", "semester end", "commencement", "working day", "7th sem", "5th sem", "3rd sem", "1st sem", "ug calendar"),
         [
@@ -581,13 +626,19 @@ def health_check():
     total_docs = collection.count() if collection else 0
     has_groq = bool(os.getenv("GROQ_API_KEY"))
     has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    has_india_jobs_api = bool(
+        (os.getenv("ADZUNA_APP_ID") and os.getenv("ADZUNA_APP_KEY"))
+        or os.getenv("JSEARCH_API_KEY")
+    )
     return {
         "status": "online",
         "vector_db_loaded": collection is not None,
         "indexed_chunks": total_docs,
         "embedding_model": EMBEDDING_MODEL,
         "llm_configured": has_groq or has_gemini,
-        "primary_provider": "groq (LPUs)" if has_groq else ("gemini" if has_gemini else "fallback")
+        "primary_provider": "groq (LPUs)" if has_groq else ("gemini" if has_gemini else "fallback"),
+        "jobs_routing": "hybrid (live feeds + India portals + DSCE placement context)",
+        "india_jobs_api_configured": has_india_jobs_api,
     }
 
 
@@ -604,109 +655,70 @@ def get_test_questions():
         {"category": "Academics", "question": "What is the attendance rule and what happens if I get NSAR?"},
         {"category": "Academics", "question": "How are CIE and SEE marks split for grading?"},
         {"category": "Placements", "question": "What are the average and highest packages for Computer Science?"},
+        {"category": "Jobs & Careers", "question": "What are the latest IT and software engineering job vacancies for freshers?"},
         {"category": "Campus Life", "question": "What is Point Blank and how can I join the club?"},
         {"category": "Campus Life", "question": "Tell me about the annual cultural fest FURORE."}
     ]
 
 
 def contextualize_retrieval_query(query: str, history: List[Dict[str, str]]) -> str:
-    """Enhances retrieval query with recent conversation context if the query has anaphoric references or is a follow-up."""
+    """Enhance retrieval query only when the user asks a short or anaphoric follow-up."""
     if not history:
         return query
-    
-    referential_keywords = {
-        "it", "that", "this", "they", "them", "there", "same", "pay", "payment",
-        "where", "when", "curfew", "mess", "fees", "fee", "concession", "refund",
-        "counter", "room", "hostel", "rules", "eligibility", "documents", "second",
-        "first", "both", "differ", "difference", "what about", "is there", "and",
-        "how", "why", "apply", "who", "which", "cost", "dates", "schedule"
+
+    q_lower = query.lower()
+    words = set(re.findall(r"\w+", q_lower))
+
+    # Standalone topic switches should search cleanly on their own without prior-turn noise
+    standalone_topics = {
+        "comedk", "kea", "kcet", "pgcet", "management", "dsatm", "dsu",
+        "calendar", "calander", "point blank", "furore", "scholarships", "scholarship",
+        "library", "aicte", "nirf", "naac", "iqac", "iedc", "phd", "doctoral",
+        "cse", "ece", "ise", "aiml", "mca", "mba", "mtech", "syllabus", "scheme"
     }
-    
-    words = set(re.findall(r"\w+", query.lower()))
-    is_short = len(words) <= 5
-    has_ref = bool(words & referential_keywords)
-    
-    if is_short or has_ref:
-        # Retrieve recent user queries from history to supply topic context
+    if (words & standalone_topics) and len(words) > 4:
+        return query
+
+    anaphoric_markers = {
+        "it", "that", "this", "they", "them", "there", "same", "both",
+        "other", "above", "mentioned", "those", "these", "one"
+    }
+    is_short = len(words) <= 4
+    has_anaphora = bool(words & anaphoric_markers)
+
+    if is_short or has_anaphora:
         recent_user_turns = [m["content"] for m in history if m["role"] == "user"][-2:]
         if recent_user_turns:
             return f"{' '.join(recent_user_turns)} {query}"
-            
+
     return query
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def chat_endpoint(req: ChatRequest):
-    """Processes user query through the RAG pipeline with multi-turn memory and strict domain guardrails."""
-    query = req.query.strip()
-    session_id = req.session_id or "default_session"
-    
-    if not query:
-        raise HTTPException(status_code=400, detail="Query cannot be empty")
-
-    query_lower = query.lower()
-
-    # 1. Regex check for obvious out-of-domain queries (celebrities, coding requests, general trivia)
-    if any(re.search(pat, query_lower) for pat in OUT_OF_DOMAIN_PATTERNS):
-        return ChatResponse(
-            answer=OUT_OF_DOMAIN_RESPONSE,
-            sources=[],
-            suggested_questions=[
-                "What is the 1st year B.E. COMEDK fee for 2026-27?",
-                "What is the difference between DSCE, DSU, and DSATM?",
-                "What are the hostel curfew timings and mess rules?"
-            ],
-            session_id=session_id
-        )
-
-    # Format multi-turn conversation history (keeping last 6 messages / 3 full turns)
-    history = session_store.get(session_id, [])
-
-    # Contextualize retrieval query using conversation history for follow-up references
-    retrieval_query = contextualize_retrieval_query(query, history)
-
-    # 2. Retrieve top-k context chunks from ChromaDB (with auto-reconnect on index refresh)
+def _query_vector_store(query_text: str, n_results: int) -> tuple[List[str], List[Dict[str, Any]], List[float]]:
+    """Query ChromaDB with automatic collection refresh on transient errors."""
     global collection
     col = collection or get_or_refresh_collection()
     if col is None:
         raise HTTPException(status_code=503, detail="Vector index not found. Please run ingest.py first.")
 
     try:
-        results = col.query(
-            query_texts=[retrieval_query],
-            n_results=req.top_k or 4
-        )
+        results = col.query(query_texts=[query_text], n_results=n_results)
     except Exception as query_err:
         print(f"[Notice: Refreshing collection after {query_err}]")
         col = get_or_refresh_collection()
         if col is None:
             raise HTTPException(status_code=503, detail="Vector index not found.")
-        results = col.query(
-            query_texts=[retrieval_query],
-            n_results=req.top_k or 4
-        )
+        results = col.query(query_texts=[query_text], n_results=n_results)
 
     documents = results.get("documents", [[]])[0]
     metadatas = results.get("metadatas", [[]])[0]
     distances = results.get("distances", [[]])[0] if "distances" in results else []
-    min_dist = min(distances) if distances else 1.0
+    return documents, metadatas, distances
 
-    # 3. Vector distance threshold: check if query is completely unrelated to college documents
-    has_campus_term = any(k in query_lower for k in CAMPUS_KEYWORDS)
-    if min_dist >= 0.76 and not has_campus_term:
-        return ChatResponse(
-            answer=OUT_OF_DOMAIN_RESPONSE,
-            sources=[],
-            suggested_questions=[
-                "What is the 1st year B.E. COMEDK fee for 2026-27?",
-                "What is the difference between DSCE, DSU, and DSATM?",
-                "What are the hostel curfew timings and mess rules?"
-            ],
-            session_id=session_id
-        )
 
-    # Format context and sources
-    context_parts = []
+def _format_sources_and_context(documents: List[str], metadatas: List[Dict[str, Any]]) -> tuple[str, List[SourceItem]]:
+    """Build combined RAG context string and deduplicated SourceItem list."""
+    context_parts: List[str] = []
     sources: List[SourceItem] = []
     seen_urls = set()
 
@@ -724,18 +736,175 @@ def chat_endpoint(req: ChatRequest):
             ))
 
     context_str = "\n\n---\n\n".join(context_parts) if context_parts else "No relevant documents found."
+    return context_str, sources
+
+
+def _append_session_history(session_id: str, query: str, answer: str) -> None:
+    """Persist user/assistant turn into in-memory session store."""
+    if session_id not in session_store:
+        session_store[session_id] = []
+    session_store[session_id].append({"role": "user", "content": query})
+    session_store[session_id].append({"role": "assistant", "content": answer})
+
+
+def _build_job_fallback_answer(payload: Dict[str, Any]) -> str:
+    """Deterministic Markdown job summary used when LLM APIs are unavailable."""
+    params = payload["params"]
+    live_jobs = payload["live_jobs"]
+    portal_links = payload["portal_links"]
+
+    role_display = params.get("role_display", params["role_query"].title())
+    lines = [
+        f"Here are current **{role_display}** opportunities and India/Bengaluru job search links:",
+        "",
+    ]
+    if live_jobs:
+        lines.extend([
+            "### Live Openings (External Job Feeds)",
+            "| Role | Company | Location | Apply |",
+            "|---|---|---|---|",
+        ])
+        for j in live_jobs:
+            lines.append(f"| {j['title']} | {j['company']} | {j['location']} | [Apply]({j['url']}) |")
+        lines.append("")
+
+    lines.append("### Bengaluru / India Off-Campus Job Portals")
+    for p in portal_links:
+        lines.append(f"- **{p['portal']}:** [{p['label']}]({p['url']})")
+
+    lines.extend([
+        "",
+        "### DSCE Placement Cell & CIL Support",
+        "- **Central Placement Cell:** +91-80-26663981 / 080-42161497 | `placement@dayanandasagar.edu`",
+        "- Check with the **Centre for Innovation & Leadership (CIL)** for campus recruitment drives and interview preparation.",
+    ])
+    return "\n".join(lines)
+
+
+def _handle_job_vacancy_query(query: str, history: List[Dict[str, str]], session_id: str) -> ChatResponse:
+    """Handle IT/software/core engineering job vacancy queries using hybrid live feeds + DSCE placement context."""
+    payload = fetch_hybrid_job_vacancies(query)
+    jobs_context = format_jobs_context(payload)
+
+    # Pull relevant DSCE placement / CIL context from ChromaDB (best-effort)
+    dsce_context = "DSCE Central Placement Cell: +91-80-26663981 | placement@dayanandasagar.edu"
+    sources: List[SourceItem] = []
+    try:
+        p_docs, p_metas, _ = _query_vector_store(f"DSCE placement cell CIL training recruiters {query}", n_results=2)
+        dsce_context, sources = _format_sources_and_context(p_docs, p_metas)
+    except Exception:
+        pass
+
+    # Add curated portal & live feed citations
+    seen_urls = {s.source_url for s in sources}
+    for j in payload["live_jobs"][:2]:
+        if j.get("url") and j["url"] not in seen_urls:
+            seen_urls.add(j["url"])
+            sources.append(SourceItem(
+                title=f"{j['title']} — {j['company']}",
+                source_url=j["url"],
+                category="careers",
+                section=j["source"],
+            ))
+    for p in payload["portal_links"][:2]:
+        if p["url"] not in seen_urls:
+            seen_urls.add(p["url"])
+            sources.append(SourceItem(
+                title=f"{p['portal']}: {p['label']}",
+                source_url=p["url"],
+                category="careers",
+                section="India Job Portals",
+            ))
+
+    history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
+    full_prompt = JOB_SYSTEM_PROMPT_TEMPLATE.format(
+        jobs_context=jobs_context,
+        dsce_context=dsce_context,
+        history=history_str if history_str else "None",
+        query=query,
+    )
+
+    raw_answer = call_llm(full_prompt)
+    answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
+    if not answer:
+        answer = _build_job_fallback_answer(payload)
+
+    _append_session_history(session_id, query, answer)
+    suggested = llm_suggestions if llm_suggestions else generate_suggested_questions(query, answer, sources)
+
+    return ChatResponse(
+        answer=answer,
+        sources=sources,
+        suggested_questions=suggested,
+        session_id=session_id,
+    )
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def chat_endpoint(req: ChatRequest):
+    """Processes user query through the RAG pipeline with multi-turn memory and selective career routing."""
+    query = req.query.strip()
+    session_id = req.session_id or "default_session"
+    
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+
+    query_lower = query.lower()
+
+    # 1. Regex check for obvious out-of-domain queries (celebrities, coding requests, general trivia)
+    if any(re.search(pat, query_lower) for pat in OUT_OF_DOMAIN_PATTERNS):
+        return ChatResponse(
+            answer=OUT_OF_DOMAIN_RESPONSE,
+            sources=[],
+            suggested_questions=[
+                "What is the 1st year B.E. COMEDK fee for 2026-27?",
+                "What is the difference between DSCE, DSU, and DSATM?",
+                "What are the latest IT and software job vacancies?"
+            ],
+            session_id=session_id
+        )
+
+    # Format multi-turn conversation history (keeping last 6 messages / 3 full turns)
+    history = session_store.get(session_id, [])
+
+    # 2. Selective route for IT, software, core engineering & internship job vacancies
+    if is_job_vacancy_query(query):
+        return _handle_job_vacancy_query(query, history, session_id)
+
+    # Contextualize retrieval query using conversation history for follow-up references
+    retrieval_query = contextualize_retrieval_query(query, history)
+
+    # 3. Retrieve top-k DSCE context chunks from ChromaDB
+    documents, metadatas, distances = _query_vector_store(retrieval_query, req.top_k or 4)
+    min_dist = min(distances) if distances else 1.0
+
+    # 4. Vector distance threshold: check if query is completely unrelated to college documents
+    has_campus_term = any(k in query_lower for k in CAMPUS_KEYWORDS)
+    if min_dist >= 0.76 and not has_campus_term:
+        return ChatResponse(
+            answer=OUT_OF_DOMAIN_RESPONSE,
+            sources=[],
+            suggested_questions=[
+                "What is the 1st year B.E. COMEDK fee for 2026-27?",
+                "What is the difference between DSCE, DSU, and DSATM?",
+                "What are the latest IT and software job vacancies?"
+            ],
+            session_id=session_id
+        )
+
+    # Format context and sources
+    context_str, sources = _format_sources_and_context(documents, metadatas)
 
     # Format multi-turn conversation history for prompt (last 6 messages / 3 Q&A pairs)
     history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
 
-    # 2. Build Prompt
+    # 5. Build Prompt & Generate Answer
     full_prompt = SYSTEM_PROMPT_TEMPLATE.format(
         context=context_str,
         history=history_str if history_str else "None",
         query=query
     )
 
-    # 3. Generate Answer (and parse inline contextual suggestions if provided by LLM)
     raw_answer = call_llm(full_prompt)
     answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
 
@@ -754,11 +923,8 @@ def chat_endpoint(req: ChatRequest):
         else:
             answer = FALLBACK_CONTACTS
 
-    # 4. Update session history
-    if session_id not in session_store:
-        session_store[session_id] = []
-    session_store[session_id].append({"role": "user", "content": query})
-    session_store[session_id].append({"role": "assistant", "content": answer})
+    # 6. Update session history
+    _append_session_history(session_id, query, answer)
 
     # Clean sources if refusal was returned by LLM
     ans_lower = answer.lower()
