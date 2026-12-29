@@ -7,8 +7,12 @@ Provides conversational RAG with:
 - Contextual suggested follow-up questions
 """
 
+import json
 import os
 import re
+import threading
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 # Environment configuration for low-memory cloud deployment
@@ -18,11 +22,11 @@ os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
-from typing import List, Dict, Optional, Any
+from typing import Dict, Generator, List, Optional, Any
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import chromadb
@@ -71,13 +75,15 @@ elif _home_hub_cache.exists():
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
-# Initialize ChromaDB client & embedding function
+# Initialize ChromaDB client & embedding function (thread-safe singleton)
 chroma_client = None
 collection = None
 _cached_embedding_fn = None
+_EMBEDDING_LOCK = threading.Lock()
 
-def get_embedding_fn():
-    """Returns singleton embedding function, handling transient Windows imports and low-memory cloud runtimes."""
+
+def _load_embedding_fn_unlocked():
+    """Load SentenceTransformer embedding function once (caller must hold _EMBEDDING_LOCK)."""
     global _cached_embedding_fn
     if _cached_embedding_fn is not None:
         return _cached_embedding_fn
@@ -99,26 +105,37 @@ def get_embedding_fn():
         except Exception:
             if attempt == 1:
                 raise
-            import time
             time.sleep(0.6)
 
     return _cached_embedding_fn
 
-def get_or_refresh_collection():
-    """Retrieve or re-initialize ChromaDB collection."""
+
+def get_embedding_fn():
+    """Returns singleton embedding function, thread-safe for background warm-up and low-memory cloud runtimes."""
+    if _cached_embedding_fn is not None:
+        return _cached_embedding_fn
+    with _EMBEDDING_LOCK:
+        return _load_embedding_fn_unlocked()
+
+
+def get_or_refresh_collection(force_refresh: bool = False):
+    """Retrieve or re-initialize ChromaDB collection safely."""
     global chroma_client, collection
     if not CHROMA_DATA_PATH.exists():
         return None
-    try:
-        chroma_client = chromadb.PersistentClient(path=str(CHROMA_DATA_PATH))
-        embedding_fn = get_embedding_fn()
-        collection = chroma_client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
-        return collection
-    except Exception as e:
-        print(f"[WARNING] Could not load ChromaDB: {e}")
-        return None
+    with _EMBEDDING_LOCK:
+        if collection is not None and not force_refresh:
+            return collection
+        try:
+            chroma_client = chromadb.PersistentClient(path=str(CHROMA_DATA_PATH))
+            embedding_fn = _load_embedding_fn_unlocked()
+            collection = chroma_client.get_collection(name=COLLECTION_NAME, embedding_function=embedding_fn)
+            return collection
+        except Exception as e:
+            print(f"[WARNING] Could not load ChromaDB: {e}")
+            return None
 
-# Collection is lazily loaded on the first request to ensure instant Uvicorn startup, zero port-scanning delay, and low boot memory
+# Collection pre-warms in a background thread inside FastAPI lifespan after Uvicorn binds $PORT
 
 # In-memory session memory: {session_id: [{"role": "user"|"assistant", "content": "..."}]}
 session_store: Dict[str, List[Dict[str, str]]] = {}
@@ -253,10 +270,18 @@ CONVERSATION HISTORY:
 USER QUESTION: {query}
 """
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Pre-warm ChromaDB & embeddings in a background thread so Uvicorn binds port instantly and first query is fast."""
+    threading.Thread(target=get_or_refresh_collection, daemon=True).start()
+    yield
+
+
 app = FastAPI(
     title="DSCE Knowledge Assistant API",
     description="RAG backend for Dayananda Sagar College of Engineering",
-    version="1.0.0"
+    version="1.1.0",
+    lifespan=lifespan,
 )
 
 # CORS Middleware
@@ -403,83 +428,144 @@ def admin_export(type: str = "users", admin_user: Dict[str, Any] = Depends(_requ
     )
 
 
+_groq_client = None
+_groq_client_key = ""
+_gemini_client = None
+_gemini_client_key = ""
+
+# In-memory single-turn answer cache: {normalized_query: (timestamp, answer, sources, suggestions)}
+_ANSWER_CACHE: Dict[str, tuple[float, str, List[SourceItem], List[str]]] = {}
+_ANSWER_CACHE_TTL = 1800  # 30 minutes
+
+
+def _get_groq_models() -> List[str]:
+    """Return Groq open-source models ordered fastest-first for sub-second responses."""
+    custom = os.getenv("GROQ_MODEL", "").strip()
+    defaults = [
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
+        "qwen/qwen3-32b",
+    ]
+    if custom and custom not in defaults:
+        return [custom] + defaults
+    return defaults
+
+
+def _get_groq_client():
+    """Return singleton Groq client reusing HTTP keep-alive connections."""
+    global _groq_client, _groq_client_key
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        return None
+    if _groq_client is None or _groq_client_key != key:
+        from groq import Groq
+        _groq_client = Groq(api_key=key, timeout=8.0)
+        _groq_client_key = key
+    return _groq_client
+
+
+def _get_gemini_client():
+    """Return singleton Gemini client if GEMINI_API_KEY is configured."""
+    global _gemini_client, _gemini_client_key
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        return None
+    if _gemini_client is None or _gemini_client_key != key:
+        from google import genai
+        from google.genai import types
+        _gemini_client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=15000))
+        _gemini_client_key = key
+    return _gemini_client
+
+
 def call_llm(prompt: str) -> Optional[str]:
-    """Invoke Groq API (Primary), Gemini API (Secondary), Ollama (Local), or return None for fallback."""
-    
-    # 1. Try Groq API (Ultra-fast inference on LPUs)
-    groq_api_key = os.getenv("GROQ_API_KEY", "")
-    if groq_api_key:
-        try:
-            from groq import Groq
-            groq_client = Groq(api_key=groq_api_key, timeout=15.0)
-            groq_models = [
-                "openai/gpt-oss-120b",
-                "openai/gpt-oss-20b",
-                "qwen/qwen3.8-27b"
-            ]
-            for model_name in groq_models:
-                try:
-                    chat_resp = groq_client.chat.completions.create(
-                        messages=[{"role": "user", "content": prompt}],
-                        model=model_name,
-                        temperature=0.2,
-                        max_tokens=1150
-                    )
-                    content = chat_resp.choices[0].message.content
-                    if content and content.strip():
-                        return content.strip()
-                except Exception as g_err:
-                    print(f"[Groq Notice: {model_name} error: {g_err}. Trying next...]")
-                    continue
-        except Exception as e:
-            print(f"[Groq Client Notice] {e}")
+    """Invoke fast open-source Groq LPU models (Primary), Gemini (Secondary), or Ollama (Local)."""
+    groq_client = _get_groq_client()
+    if groq_client:
+        for model_name in _get_groq_models():
+            try:
+                chat_resp = groq_client.chat.completions.create(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=model_name,
+                    temperature=0.2,
+                    max_tokens=900,
+                )
+                content = chat_resp.choices[0].message.content
+                if content and content.strip():
+                    return content.strip()
+            except Exception as g_err:
+                print(f"[Groq Notice: {model_name} error: {g_err}. Trying next...]")
+                continue
 
-    # 2. Try Gemini API
-    api_key = os.getenv("GEMINI_API_KEY", "")
-    if api_key:
-        try:
-            from google import genai
-            from google.genai import types
-            
-            client = genai.Client(
-                api_key=api_key,
-                http_options=types.HttpOptions(timeout=25000)
-            )
-            # Reliable active models ordered by current available quota
-            candidate_models = [
-                "gemini-3.5-flash-lite",
-                "gemini-3.5-flash",
-                "gemini-3.6-flash"
-            ]
-            for model_name in candidate_models:
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                    )
-                    if response and response.text:
-                        return response.text.strip()
-                except Exception as model_err:
-                    print(f"[Gemini Notice: {model_name} error: {model_err}. Trying next...]")
-                    continue
-        except Exception as e:
-            print(f"[Gemini API Client Notice] {e}")
+    gemini_client = _get_gemini_client()
+    if gemini_client:
+        for model_name in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite"):
+            try:
+                response = gemini_client.models.generate_content(model=model_name, contents=prompt)
+                if response and response.text:
+                    return response.text.strip()
+            except Exception as model_err:
+                print(f"[Gemini Notice: {model_name} error: {model_err}. Trying next...]")
+                continue
 
-    # 3. Try Ollama if running locally
     try:
         import requests
         res = requests.post(
             f"{OLLAMA_BASE_URL}/api/generate",
             json={"model": OLLAMA_MODEL, "prompt": prompt, "stream": False},
-            timeout=10
+            timeout=6,
         )
         if res.status_code == 200:
             return res.json().get("response", "")
     except Exception:
         pass
 
-    # 4. Fallback to clean RAG extractive synthesis
     return None
+
+
+def stream_llm(prompt: str) -> Generator[str, None, None]:
+    """Yield raw LLM text tokens as they arrive from Groq (or fallback to full Gemini/Ollama chunk)."""
+    groq_client = _get_groq_client()
+    if groq_client:
+        for model_name in _get_groq_models():
+            emitted_any = False
+            try:
+                stream = groq_client.chat.completions.create(
+                    messages=[{"role": "user", "content": prompt}],
+                    model=model_name,
+                    temperature=0.2,
+                    max_tokens=900,
+                    stream=True,
+                )
+                for chunk in stream:
+                    delta = chunk.choices[0].delta.content if chunk.choices else None
+                    if delta:
+                        emitted_any = True
+                        yield delta
+                if emitted_any:
+                    return
+            except Exception as g_err:
+                print(f"[Groq Stream Notice: {model_name} error: {g_err}]")
+                if emitted_any:
+                    return
+                continue
+
+    # Non-Groq fallback yields full answer cleanly
+    gemini_client = _get_gemini_client()
+    if gemini_client:
+        for model_name in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite"):
+            try:
+                for chunk in gemini_client.models.generate_content_stream(model=model_name, contents=prompt):
+                    if getattr(chunk, "text", None):
+                        yield chunk.text
+                return
+            except Exception:
+                continue
+
+    full = call_llm(prompt)
+    if full:
+        yield full
 
 
 _SUGGESTIONS_BLOCK_RE = re.compile(
@@ -831,7 +917,7 @@ def _query_vector_store(query_text: str, n_results: int) -> tuple[List[str], Lis
         results = col.query(query_texts=[query_text], n_results=n_results)
     except Exception as query_err:
         print(f"[Notice: Refreshing collection after {query_err}]")
-        col = get_or_refresh_collection()
+        col = get_or_refresh_collection(force_refresh=True)
         if col is None:
             raise HTTPException(status_code=503, detail="Vector index not found.")
         results = col.query(query_texts=[query_text], n_results=n_results)
@@ -873,97 +959,187 @@ def _append_session_history(session_id: str, query: str, answer: str) -> None:
     session_store[session_id].append({"role": "assistant", "content": answer})
 
 
-def _build_job_fallback_answer(payload: Dict[str, Any]) -> str:
-    """Deterministic Markdown job summary used when LLM APIs are unavailable."""
-    params = payload["params"]
-    live_jobs = payload["live_jobs"]
-    portal_links = payload["portal_links"]
+def _build_rag_fallback_answer(documents: List[str]) -> str:
+    """Clean extractive fallback when LLM APIs are temporarily unavailable."""
+    if not documents:
+        return FALLBACK_CONTACTS
+    clean_paragraphs = []
+    for doc in documents[:3]:
+        cleaned = re.sub(r"^\[.*?\]\s*\n", "", doc).strip()
+        cleaned = re.sub(r"^(?:#{1,6}\s*)?Q\d+:\s*.*?\n(?:\*{1,2})?[Aa](?:\*{1,2})?:\s*", "", cleaned).strip()
+        if cleaned and cleaned not in clean_paragraphs:
+            clean_paragraphs.append(cleaned)
+    combined = "\n\n".join(clean_paragraphs)
+    return (
+        f"Based on verified Dayananda Sagar College of Engineering (DSCE) records:\n\n{combined}\n\n"
+        "*If you need further assistance or room allotment details, please contact the relevant campus office:* \n"
+        "- **Admissions / General Enquiries:** 080-42161750 / 51\n"
+        "- **Girls Hostel Office:** 080-42161727\n"
+        "- **Boys Hostel Office:** 080-42161701"
+    )
 
-    role_display = params.get("role_display", params["role_query"].title())
-    lines = [
-        f"Here are current **{role_display}** opportunities and India/Bengaluru job search links:",
-        "",
+
+def _prepare_chat_plan(query: str, session_id: str, top_k: int) -> Dict[str, Any]:
+    """Resolve guardrails, cache, job-vacancy routing, or RAG retrieval into an execution plan."""
+    query_lower = query.lower()
+    ood_suggestions = [
+        "What is the 1st year B.E. COMEDK fee for 2026-27?",
+        "What is the difference between DSCE, DSU, and DSATM?",
+        "What are the latest IT and software job vacancies?",
     ]
-    if live_jobs:
-        lines.extend([
-            "### Live Openings (External Job Feeds)",
-            "| Role | Company | Location | Apply |",
-            "|---|---|---|---|",
-        ])
-        for j in live_jobs:
-            lines.append(f"| {j['title']} | {j['company']} | {j['location']} | [Apply]({j['url']}) |")
-        lines.append("")
 
-    lines.append("### Bengaluru / India Off-Campus Job Portals")
-    for p in portal_links:
-        lines.append(f"- **{p['portal']}:** [{p['label']}]({p['url']})")
+    # 1. Regex check for obvious out-of-domain queries
+    if any(re.search(pat, query_lower) for pat in OUT_OF_DOMAIN_PATTERNS):
+        return {
+            "instant": True,
+            "route": "out_of_domain",
+            "answer": OUT_OF_DOMAIN_RESPONSE,
+            "sources": [],
+            "suggested": ood_suggestions,
+            "cacheable": False,
+        }
 
-    lines.extend([
-        "",
-        "### DSCE Placement Cell & CIL Support",
-        "- **Central Placement Cell:** +91-80-26663981 / 080-42161497 | `placement@dayanandasagar.edu`",
-        "- Check with the **Centre for Innovation & Leadership (CIL)** for campus recruitment drives and interview preparation.",
-    ])
-    return "\n".join(lines)
+    history = session_store.get(session_id, [])
 
+    # 2. Selective route for IT, software, core engineering & internship job vacancies
+    if is_job_vacancy_query(query):
+        payload = fetch_hybrid_job_vacancies(query)
+        jobs_context = format_jobs_context(payload)
+        dsce_context = "DSCE Central Placement Cell: +91-80-26663981 | placement@dayanandasagar.edu"
+        sources: List[SourceItem] = []
+        try:
+            p_docs, p_metas, _ = _query_vector_store(f"DSCE placement cell CIL training recruiters {query}", n_results=2)
+            dsce_context, sources = _format_sources_and_context(p_docs, p_metas)
+        except Exception:
+            pass
 
-def _handle_job_vacancy_query(query: str, history: List[Dict[str, str]], session_id: str) -> ChatResponse:
-    """Handle IT/software/core engineering job vacancy queries using hybrid live feeds + DSCE placement context."""
-    payload = fetch_hybrid_job_vacancies(query)
-    jobs_context = format_jobs_context(payload)
+        seen_urls = {s.source_url for s in sources}
+        for j in payload["live_jobs"][:2]:
+            if j.get("url") and j["url"] not in seen_urls:
+                seen_urls.add(j["url"])
+                sources.append(SourceItem(
+                    title=f"{j['title']} — {j['company']}",
+                    source_url=j["url"],
+                    category="careers",
+                    section=j["source"],
+                ))
+        for p in payload["portal_links"][:2]:
+            if p["url"] not in seen_urls:
+                seen_urls.add(p["url"])
+                sources.append(SourceItem(
+                    title=f"{p['portal']}: {p['label']}",
+                    source_url=p["url"],
+                    category="careers",
+                    section="India Job Portals",
+                ))
 
-    # Pull relevant DSCE placement / CIL context from ChromaDB (best-effort)
-    dsce_context = "DSCE Central Placement Cell: +91-80-26663981 | placement@dayanandasagar.edu"
-    sources: List[SourceItem] = []
-    try:
-        p_docs, p_metas, _ = _query_vector_store(f"DSCE placement cell CIL training recruiters {query}", n_results=2)
-        dsce_context, sources = _format_sources_and_context(p_docs, p_metas)
-    except Exception:
-        pass
+        history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
+        full_prompt = JOB_SYSTEM_PROMPT_TEMPLATE.format(
+            jobs_context=jobs_context,
+            dsce_context=dsce_context,
+            history=history_str if history_str else "None",
+            query=query,
+        )
+        return {
+            "instant": False,
+            "route": "jobs_careers",
+            "prompt": full_prompt,
+            "sources": sources,
+            "fallback_answer": _build_job_fallback_answer(payload),
+            "cacheable": False,
+        }
 
-    # Add curated portal & live feed citations
-    seen_urls = {s.source_url for s in sources}
-    for j in payload["live_jobs"][:2]:
-        if j.get("url") and j["url"] not in seen_urls:
-            seen_urls.add(j["url"])
-            sources.append(SourceItem(
-                title=f"{j['title']} — {j['company']}",
-                source_url=j["url"],
-                category="careers",
-                section=j["source"],
-            ))
-    for p in payload["portal_links"][:2]:
-        if p["url"] not in seen_urls:
-            seen_urls.add(p["url"])
-            sources.append(SourceItem(
-                title=f"{p['portal']}: {p['label']}",
-                source_url=p["url"],
-                category="careers",
-                section="India Job Portals",
-            ))
+    # 3. Single-turn in-memory answer cache for sub-10ms repeat/quick-topic answers
+    cache_key = re.sub(r"\s+", " ", query_lower).strip()
+    if not history and cache_key in _ANSWER_CACHE:
+        ts, c_ans, c_sources, c_suggs = _ANSWER_CACHE[cache_key]
+        if (time.time() - ts) < _ANSWER_CACHE_TTL:
+            return {
+                "instant": True,
+                "route": "dsce_rag",
+                "answer": c_ans,
+                "sources": c_sources,
+                "suggested": c_suggs,
+                "cacheable": False,
+            }
 
+    # 4. Retrieve top-k DSCE context chunks from ChromaDB
+    retrieval_query = contextualize_retrieval_query(query, history)
+    documents, metadatas, distances = _query_vector_store(retrieval_query, top_k)
+    min_dist = min(distances) if distances else 1.0
+
+    # 5. Vector distance threshold for unrelated non-DSCE queries
+    has_campus_term = any(k in query_lower for k in CAMPUS_KEYWORDS)
+    if min_dist >= 0.76 and not has_campus_term:
+        return {
+            "instant": True,
+            "route": "out_of_domain",
+            "answer": OUT_OF_DOMAIN_RESPONSE,
+            "sources": [],
+            "suggested": ood_suggestions,
+            "cacheable": False,
+        }
+
+    context_str, sources = _format_sources_and_context(documents, metadatas)
     history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
-    full_prompt = JOB_SYSTEM_PROMPT_TEMPLATE.format(
-        jobs_context=jobs_context,
-        dsce_context=dsce_context,
+    full_prompt = SYSTEM_PROMPT_TEMPLATE.format(
+        context=context_str,
         history=history_str if history_str else "None",
         query=query,
     )
+    return {
+        "instant": False,
+        "route": "dsce_rag",
+        "prompt": full_prompt,
+        "sources": sources,
+        "fallback_answer": _build_rag_fallback_answer(documents),
+        "cacheable": not history,
+        "cache_key": cache_key,
+    }
 
-    raw_answer = call_llm(full_prompt)
+
+def _finalize_turn(
+    query: str,
+    session_id: str,
+    current_user: Optional[Dict[str, Any]],
+    plan: Dict[str, Any],
+    raw_answer: Optional[str],
+    used_llm: bool,
+) -> tuple[str, List[SourceItem], List[str]]:
+    """Strip <SUGGESTIONS>, update memory/cache/analytics, and resolve final suggestions."""
     answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
+    sources: List[SourceItem] = list(plan["sources"])
+    route = plan["route"]
+
     if not answer:
-        answer = _build_job_fallback_answer(payload)
+        answer = plan["fallback_answer"]
+        used_llm = False
 
-    _append_session_history(session_id, query, answer)
-    suggested = llm_suggestions if llm_suggestions else generate_suggested_questions(query, answer, sources)
+    if route != "out_of_domain":
+        _append_session_history(session_id, query, answer)
 
-    return ChatResponse(
-        answer=answer,
-        sources=sources,
-        suggested_questions=suggested,
-        session_id=session_id,
+    ans_lower = answer.lower()
+    is_refusal = (
+        "outside of dsce" in ans_lower
+        or "cannot assist with general" in ans_lower
+        or ("dsce campus assistant" in ans_lower and "cannot assist" in ans_lower)
     )
+    if is_refusal:
+        sources = []
+
+    if llm_suggestions and not is_refusal:
+        suggested = llm_suggestions
+    else:
+        suggested = generate_suggested_questions(query, answer, sources)
+
+    # Only cache genuine LLM-synthesized single-turn DSCE answers
+    if used_llm and plan.get("cacheable") and not is_refusal:
+        if len(_ANSWER_CACHE) >= 128:
+            _ANSWER_CACHE.clear()
+        _ANSWER_CACHE[plan["cache_key"]] = (time.time(), answer, sources, suggested)
+
+    log_user_query(current_user, session_id, query, route, len(sources))
+    return answer, sources, suggested
 
 
 @app.post("/api/chat", response_model=ChatResponse)
@@ -972,111 +1148,119 @@ def chat_endpoint(req: ChatRequest, request: Request):
     query = req.query.strip()
     session_id = req.session_id or "default_session"
     current_user = _get_current_user(request)
-    
+
     if not query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
 
-    query_lower = query.lower()
-
-    # 1. Regex check for obvious out-of-domain queries (celebrities, coding requests, general trivia)
-    if any(re.search(pat, query_lower) for pat in OUT_OF_DOMAIN_PATTERNS):
-        log_user_query(current_user, session_id, query, "out_of_domain", 0)
+    plan = _prepare_chat_plan(query, session_id, req.top_k or 4)
+    if plan["instant"]:
+        if plan["route"] != "out_of_domain":
+            _append_session_history(session_id, query, plan["answer"])
+        log_user_query(current_user, session_id, query, plan["route"], len(plan["sources"]))
         return ChatResponse(
-            answer=OUT_OF_DOMAIN_RESPONSE,
-            sources=[],
-            suggested_questions=[
-                "What is the 1st year B.E. COMEDK fee for 2026-27?",
-                "What is the difference between DSCE, DSU, and DSATM?",
-                "What are the latest IT and software job vacancies?"
-            ],
-            session_id=session_id
+            answer=plan["answer"],
+            sources=plan["sources"],
+            suggested_questions=plan["suggested"],
+            session_id=session_id,
         )
 
-    # Format multi-turn conversation history (keeping last 6 messages / 3 full turns)
-    history = session_store.get(session_id, [])
-
-    # 2. Selective route for IT, software, core engineering & internship job vacancies
-    if is_job_vacancy_query(query):
-        resp = _handle_job_vacancy_query(query, history, session_id)
-        log_user_query(current_user, session_id, query, "jobs_careers", len(resp.sources))
-        return resp
-
-    # Contextualize retrieval query using conversation history for follow-up references
-    retrieval_query = contextualize_retrieval_query(query, history)
-
-    # 3. Retrieve top-k DSCE context chunks from ChromaDB
-    documents, metadatas, distances = _query_vector_store(retrieval_query, req.top_k or 4)
-    min_dist = min(distances) if distances else 1.0
-
-    # 4. Vector distance threshold: check if query is completely unrelated to college documents
-    has_campus_term = any(k in query_lower for k in CAMPUS_KEYWORDS)
-    if min_dist >= 0.76 and not has_campus_term:
-        log_user_query(current_user, session_id, query, "out_of_domain", 0)
-        return ChatResponse(
-            answer=OUT_OF_DOMAIN_RESPONSE,
-            sources=[],
-            suggested_questions=[
-                "What is the 1st year B.E. COMEDK fee for 2026-27?",
-                "What is the difference between DSCE, DSU, and DSATM?",
-                "What are the latest IT and software job vacancies?"
-            ],
-            session_id=session_id
-        )
-
-    # Format context and sources
-    context_str, sources = _format_sources_and_context(documents, metadatas)
-
-    # Format multi-turn conversation history for prompt (last 6 messages / 3 Q&A pairs)
-    history_str = "\n".join([f"{msg['role'].upper()}: {msg['content']}" for msg in history[-6:]])
-
-    # 5. Build Prompt & Generate Answer
-    full_prompt = SYSTEM_PROMPT_TEMPLATE.format(
-        context=context_str,
-        history=history_str if history_str else "None",
-        query=query
+    raw_answer = call_llm(plan["prompt"])
+    answer, sources, suggested = _finalize_turn(
+        query, session_id, current_user, plan, raw_answer, used_llm=bool(raw_answer)
     )
-
-    raw_answer = call_llm(full_prompt)
-    answer, llm_suggestions = extract_suggestions_from_answer(raw_answer)
-
-    # Fallback response if LLM API is temporarily busy
-    if not answer:
-        if documents:
-            clean_paragraphs = []
-            for doc in documents[:3]:
-                # Clean section tags, headers, and Q&A labels
-                cleaned = re.sub(r"^\[.*?\]\s*\n", "", doc).strip()
-                cleaned = re.sub(r"^(?:#{1,6}\s*)?Q\d+:\s*.*?\n(?:\*{1,2})?[Aa](?:\*{1,2})?:\s*", "", cleaned).strip()
-                if cleaned and cleaned not in clean_paragraphs:
-                    clean_paragraphs.append(cleaned)
-            combined = "\n\n".join(clean_paragraphs)
-            answer = f"Based on verified Dayananda Sagar College of Engineering (DSCE) records:\n\n{combined}\n\n*If you need further assistance or room allotment details, please contact the relevant campus office:* \n- **Admissions / General Enquiries:** 080-42161750 / 51\n- **Girls Hostel Office:** 080-42161727\n- **Boys Hostel Office:** 080-42161701"
-        else:
-            answer = FALLBACK_CONTACTS
-
-    # 6. Update session history
-    _append_session_history(session_id, query, answer)
-
-    # Clean sources if refusal was returned by LLM
-    ans_lower = answer.lower()
-    if "outside of dsce" in ans_lower or "cannot assist with general" in ans_lower or ("dsce campus assistant" in ans_lower and "cannot assist" in ans_lower):
-        sources = []
-
-    # Use LLM contextual suggestions if present, otherwise topic-aware fallback using query + sources + answer
-    if llm_suggestions and sources:
-        suggested = llm_suggestions
-    elif llm_suggestions and not ("outside of dsce" in ans_lower or "cannot assist" in ans_lower):
-        suggested = llm_suggestions
-    else:
-        suggested = generate_suggested_questions(query, answer, sources)
-
-    log_user_query(current_user, session_id, query, "dsce_rag", len(sources))
-
     return ChatResponse(
         answer=answer,
         sources=sources,
         suggested_questions=suggested,
-        session_id=session_id
+        session_id=session_id,
+    )
+
+
+def _safe_stream_delta(raw_accum: str, emitted_len: int) -> tuple[str, int]:
+    """Return safe text delta while holding back any <SUGGESTIONS> block or partial tag."""
+    lower = raw_accum.lower()
+    idx = lower.find("<suggestions")
+    if idx != -1:
+        safe_end = min(idx, len(raw_accum))
+    else:
+        safe_end = len(raw_accum)
+        tail = lower[-13:]
+        lt_pos = tail.rfind("<")
+        if lt_pos != -1 and "<suggestions>".startswith(tail[lt_pos:]):
+            safe_end = len(raw_accum) - (len(tail) - lt_pos)
+
+    if safe_end > emitted_len:
+        return raw_accum[emitted_len:safe_end], safe_end
+    return "", emitted_len
+
+
+@app.post("/api/chat/stream")
+def chat_stream_endpoint(req: ChatRequest, request: Request):
+    """Stream ChatGPT-style SSE tokens for ultra-fast perceived response (<1s first token)."""
+    query = req.query.strip()
+    session_id = req.session_id or "default_session"
+    current_user = _get_current_user(request)
+
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+
+    plan = _prepare_chat_plan(query, session_id, req.top_k or 4)
+
+    def event_stream() -> Generator[str, None, None]:
+        def sse(payload: Dict[str, Any]) -> str:
+            return f"data: {json.dumps(payload)}\n\n"
+
+        sources_dicts = [s.model_dump() for s in plan["sources"]]
+        yield sse({"type": "meta", "sources": sources_dicts, "session_id": session_id})
+
+        if plan["instant"]:
+            if plan["route"] != "out_of_domain":
+                _append_session_history(session_id, query, plan["answer"])
+            log_user_query(current_user, session_id, query, plan["route"], len(plan["sources"]))
+            yield sse({"type": "delta", "text": plan["answer"]})
+            yield sse({
+                "type": "done",
+                "answer": plan["answer"],
+                "sources": sources_dicts,
+                "suggested_questions": plan["suggested"],
+                "session_id": session_id,
+            })
+            return
+
+        raw_accum = ""
+        emitted_len = 0
+        used_llm = False
+
+        for chunk in stream_llm(plan["prompt"]):
+            used_llm = True
+            raw_accum += chunk
+            delta, emitted_len = _safe_stream_delta(raw_accum, emitted_len)
+            if delta:
+                yield sse({"type": "delta", "text": delta})
+
+        if not used_llm or not raw_accum.strip():
+            # Stream fallback cleanly if all LLM providers failed
+            raw_accum = None
+            yield sse({"type": "delta", "text": plan["fallback_answer"]})
+
+        answer, final_sources, suggested = _finalize_turn(
+            query, session_id, current_user, plan, raw_accum, used_llm=used_llm
+        )
+        yield sse({
+            "type": "done",
+            "answer": answer,
+            "sources": [s.model_dump() for s in final_sources],
+            "suggested_questions": suggested,
+            "session_id": session_id,
+        })
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

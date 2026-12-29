@@ -1079,19 +1079,7 @@
       return html;
     }
 
-    function addMessage(sender, text, sources = [], suggestions = []) {
-      const row = document.createElement("div");
-      row.className = `message-row ${sender}`;
-
-      const avatar = document.createElement("div");
-      avatar.className = `avatar ${sender === 'user' ? 'user' : 'bot'}`;
-      avatar.textContent = sender === 'user' ? 'You' : 'DS';
-
-      const contentBox = document.createElement("div");
-      contentBox.className = "message-content";
-      contentBox.innerHTML = renderMarkdown(text);
-
-      // Add Sources / Citations (Collapsible hidden accordion by default)
+    function appendSourcesAndSuggestions(contentBox, sources = [], suggestions = []) {
       if (sources && sources.length > 0) {
         const details = document.createElement("details");
         details.className = "sources-accordion";
@@ -1106,8 +1094,8 @@
         sources.forEach(s => {
           const pill = document.createElement("a");
           pill.className = "source-pill";
-          pill.href = s.source_url.startsWith("http") ? s.source_url : "#";
-          pill.target = s.source_url.startsWith("http") ? "_blank" : "_self";
+          pill.href = s.source_url && s.source_url.startsWith("http") ? s.source_url : "#";
+          pill.target = s.source_url && s.source_url.startsWith("http") ? "_blank" : "_self";
           pill.rel = "noopener noreferrer";
           pill.title = `${s.title} (${s.section || ''})`;
           pill.innerHTML = `📄 <span class="pill-text">${s.title.length > 38 ? s.title.substring(0, 36) + '...' : s.title}</span>`;
@@ -1119,19 +1107,38 @@
         contentBox.appendChild(details);
       }
 
-      // Add Suggested Follow-Up Questions (Arranged as neat cards)
       if (suggestions && suggestions.length > 0) {
         const suggBox = document.createElement("div");
         suggBox.className = "suggestions-box";
         suggestions.forEach(q => {
           const chip = document.createElement("button");
           chip.className = "suggestion-chip";
-          chip.innerHTML = `<span>💡</span> <span>${q}</span>`;
+          const icon = document.createElement("span");
+          icon.textContent = "💡";
+          const label = document.createElement("span");
+          label.textContent = q;
+          chip.appendChild(icon);
+          chip.appendChild(label);
           chip.onclick = () => askQuestion(q);
           suggBox.appendChild(chip);
         });
         contentBox.appendChild(suggBox);
       }
+    }
+
+    function addMessage(sender, text, sources = [], suggestions = []) {
+      const row = document.createElement("div");
+      row.className = `message-row ${sender}`;
+
+      const avatar = document.createElement("div");
+      avatar.className = `avatar ${sender === 'user' ? 'user' : 'bot'}`;
+      avatar.textContent = sender === 'user' ? 'You' : 'DS';
+
+      const contentBox = document.createElement("div");
+      contentBox.className = "message-content";
+      contentBox.innerHTML = renderMarkdown(text);
+
+      appendSourcesAndSuggestions(contentBox, sources, suggestions);
 
       row.appendChild(avatar);
       row.appendChild(contentBox);
@@ -1208,7 +1215,7 @@
       const typingId = showTypingIndicator();
 
       try {
-        const response = await fetch("/api/chat", {
+        const response = await fetch("/api/chat/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1218,16 +1225,84 @@
           })
         });
 
-        removeTypingIndicator(typingId);
-
-        if (!response.ok) {
-          const err = await response.json();
-          addMessage("assistant", `⚠️ Error: ${err.detail || "Could not process request."}`);
+        if (!response.ok || !response.body) {
+          removeTypingIndicator(typingId);
+          let errMsg = "Could not process request.";
+          try {
+            const err = await response.json();
+            errMsg = err.detail || errMsg;
+          } catch (e) {}
+          addMessage("assistant", `⚠️ Error: ${errMsg}`);
           return;
         }
 
-        const data = await response.json();
-        addMessage("assistant", data.answer, data.sources, data.suggested_questions);
+        // Convert typing indicator bubble into live streaming assistant bubble
+        const row = document.getElementById(typingId);
+        const contentBox = row ? row.querySelector(".message-content") : null;
+        if (row) row.removeAttribute("id");
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let liveText = "";
+        let renderScheduled = false;
+        let finalized = false;
+
+        function scheduleRender() {
+          if (renderScheduled || !contentBox) return;
+          renderScheduled = true;
+          requestAnimationFrame(() => {
+            renderScheduled = false;
+            if (!finalized && liveText) {
+              contentBox.innerHTML = renderMarkdown(liveText);
+              messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            }
+          });
+        }
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const events = buffer.split("\n\n");
+          buffer = events.pop() || "";
+
+          for (const evt of events) {
+            const line = evt.split("\n").find(l => l.startsWith("data: "));
+            if (!line) continue;
+            let payload;
+            try {
+              payload = JSON.parse(line.slice(6));
+            } catch (e) {
+              continue;
+            }
+
+            if (payload.type === "delta" && payload.text) {
+              liveText += payload.text;
+              scheduleRender();
+            } else if (payload.type === "done") {
+              finalized = true;
+              if (contentBox) {
+                contentBox.innerHTML = renderMarkdown(payload.answer || liveText);
+                appendSourcesAndSuggestions(contentBox, payload.sources || [], payload.suggested_questions || []);
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                saveChatHistory();
+              } else {
+                addMessage("assistant", payload.answer || liveText, payload.sources || [], payload.suggested_questions || []);
+              }
+            }
+          }
+        }
+
+        if (!finalized) {
+          if (contentBox && liveText) {
+            contentBox.innerHTML = renderMarkdown(liveText);
+            saveChatHistory();
+          } else {
+            removeTypingIndicator(typingId);
+          }
+        }
       } catch (err) {
         removeTypingIndicator(typingId);
         addMessage("assistant", "⚠️ Server connection failed. Please ensure the FastAPI backend is running.");

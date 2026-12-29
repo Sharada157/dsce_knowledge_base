@@ -12,6 +12,7 @@ An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for
 - **Multi-Turn Conversational Memory:** Resolves follow-up questions and contextual references across turns.
 - **Dynamic Follow-Up Suggestions:** Generates topic-matched next questions based on your previous query, retrieved sources, and answer.
 - **Strict Domain Guardrails + Selective Career Mode:** Keeps answers focused strictly on DSCE topics with verified campus contact fallbacks, while selectively allowing **latest IT, software, core engineering, and internship job vacancies** via live job feeds, curated Bengaluru/India job portals, and DSCE Placement Cell / CIL context.
+- **Sub-Second Streaming & Small Open-Source LLMs:** Streams ChatGPT-style live token responses via `/api/chat/stream` using fast open-source models on Groq LPUs (`llama-3.1-8b-instant` primary, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`, `qwen/qwen3-32b`), with background embedding warm-up and an in-memory answer cache.
 - **Smooth Sign Up / Login & Admin Console:** Includes a mobile-friendly `/login` page (instant Sign Up, Sign In, and 1-Click Guest access) backed by SQLite + PBKDF2-SHA256, plus a protected `/admin` dashboard where administrators can view user sign-ups, login counts, query logs, and export CSV reports.
 - **Responsive Desktop & Mobile UI:**
   - Official-style DSCE web portal (`/`) with collapsible mobile navigation and embedded floating chat widget (`static/widget.js`).
