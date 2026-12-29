@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard | DSCE Campus & Career Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #002147;
+      --navy-dark: #00152e;
+      --blue: #0284c7;
+      --gold: #c59b27;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--navy);
+      color: #ffffff;
+      padding: 0.9rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      border-bottom: 3px solid var(--gold);
+    }
+
+    .header-title {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+    .header-title h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    .header-title span {
+      font-size: 0.75rem;
+      background: rgba(197, 155, 39, 0.25);
+      color: #fde047;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid rgba(197, 155, 39, 0.5);
+      font-weight: 600;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 0.48rem 0.85rem;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      border: 1px solid transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-light { background: rgba(255, 255, 255, 0.12); color: #ffffff; border-color: rgba(255, 255, 255, 0.22); }
+    .btn-gold { background: var(--gold); color: #000000; }
+    .btn-blue { background: var(--blue); color: #ffffff; }
+    .btn-outline { background: #ffffff; color: var(--navy); border-color: #cbd5e1; }
+
+    .container {
+      max-width: 1220px;
+      margin: 1.75rem auto;
+      padding: 0 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .auth-gate {
+      max-width: 480px;
+      margin: 4rem auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 2rem;
+      text-align: center;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+    }
+    .auth-gate h2 {
+      color: var(--navy);
+      margin-bottom: 0.5rem;
+    }
+    .auth-gate p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 1.25rem;
+      line-height: 1.5;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+    }
+
+    .metric-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .metric-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .metric-value {
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--navy);
+      margin-top: 0.35rem;
+    }
+
+    .breakdown-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+      gap: 1rem;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .panel-header h2 {
+      font-size: 1.05rem;
+      color: var(--navy);
+    }
+
+    .panel-tools {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .search-input {
+      padding: 0.42rem 0.75rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 0.84rem;
+      min-width: 210px;
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: var(--blue);
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .stat-pill {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      padding: 0.35rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+
+    th {
+      background: #f1f5f9;
+      color: #1e293b;
+      text-align: left;
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tr:hover td {
+      background: #f8fafc;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.18rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-user { background: #eff6ff; color: #1d4ed8; }
+    .badge-admin { background: #fef3c7; color: #92400e; }
+    .badge-dsce { background: #dcfce7; color: #166534; }
+    .badge-jobs { background: #e0f2fe; color: #0369a1; }
+    .badge-ood { background: #fee2e2; color: #991b1b; }
+
+    .empty-row {
+      text-align: center;
+      color: var(--muted);
+      padding: 1.5rem !important;
+    }
+
+    @media (max-width: 600px) {
+      .container { padding: 0 0.75rem; margin: 1rem auto; }
+      .search-input { width: 100%; min-width: 0; font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-title">
+      <h1>🛡️ DSCE Admin Console</h1>
+      <span id="adminBadge">Verifying...</span>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-light" onclick="loadDashboard()">🔄 Refresh</button>
+      <a href="/" class="btn btn-light">🏛️ Portal</a>
+      <a href="/chat" class="btn btn-gold">💬 Chat Workbench</a>
+      <button type="button" class="btn btn-light" onclick="logout()">Sign Out</button>
+    </div>
+  </header>
+
+  <div id="gateBox" class="auth-gate" style="display: none;">
+    <h2>Administrator Access Required</h2>
+    <p id="gateMessage">Please sign in with an administrator account to view registered student sign-ups, login counts, and query analytics.</p>
+    <a href="/login?next=/admin" class="btn btn-blue">Go to Sign In</a>
+  </div>
+
+  <main id="dashboardMain" class="container" style="display: none;">
+    <!-- Summary Metrics -->
+    <section class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">Registered Users</div>
+        <div class="metric-value" id="mUsers">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Total User Logins</div>
+        <div class="metric-value" id="mLogins">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Total Chat Queries</div>
+        <div class="metric-value" id="mQueries">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Unique Chat Sessions</div>
+        <div class="metric-value" id="mSessions">0</div>
+      </div>
+    </section>
+
+    <!-- Breakdown Pills -->
+    <section class="breakdown-grid">
+      <div class="panel">
+        <div class="panel-header"><h2>Users by Category</h2></div>
+        <div class="pill-row" id="categoryPills"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h2>Queries by Route</h2></div>
+        <div class="pill-row" id="routePills"></div>
+      </div>
+    </section>
+
+    <!-- Registered Users Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>👥 Registered Users</h2>
+        <div class="panel-tools">
+          <input type="text" id="userSearch" class="search-input" placeholder="Search name, email, category..." oninput="renderUsers()" />
+          <a href="/api/admin/export?type=users" class="btn btn-outline">⬇️ Export CSV</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Category</th>
+              <th>Role</th>
+              <th>Logins</th>
+              <th>Queries</th>
+              <th>Signed Up (UTC)</th>
+              <th>Last Login (UTC)</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Recent Query Activity Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>💬 Recent User Questions</h2>
+        <div class="panel-tools">
+          <input type="text" id="querySearch" class="search-input" placeholder="Search questions or user..." oninput="renderQueries()" />
+          <a href="/api/admin/export?type=queries" class="btn btn-outline">⬇️ Export CSV</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>User</th>
+              <th>Question</th>
+              <th>Route</th>
+              <th>Sources</th>
+            </tr>
+          </thead>
+          <tbody id="queriesBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let cachedData = { users: [], recent_queries: [] };
+
+    function escapeHtml(text) {
+      return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadDashboard() {
+      try {
+        const res = await fetch("/api/admin/overview");
+        if (res.status === 401 || res.status === 403) {
+          document.getElementById("dashboardMain").style.display = "none";
+          document.getElementById("gateBox").style.display = "block";
+          document.getElementById("adminBadge").textContent = "Locked";
+          if (res.status === 403) {
+            document.getElementById("gateMessage").textContent =
+              "You are signed in as a standard user or guest. Please sign in with your administrator credentials to open the Admin Console.";
+          }
+          return;
+        }
+        const data = await res.json();
+        cachedData = data;
+
+        document.getElementById("gateBox").style.display = "none";
+        document.getElementById("dashboardMain").style.display = "flex";
+        document.getElementById("adminBadge").textContent = data.admin ? data.admin.email : "Admin";
+
+        const s = data.summary || {};
+        document.getElementById("mUsers").textContent = s.total_registered_users ?? 0;
+        document.getElementById("mLogins").textContent = s.total_user_logins ?? 0;
+        document.getElementById("mQueries").textContent = s.total_queries ?? 0;
+        document.getElementById("mSessions").textContent = s.unique_chat_sessions ?? 0;
+
+        renderPills("categoryPills", s.category_breakdown || {});
+        renderPills("routePills", s.route_breakdown || {});
+        renderUsers();
+        renderQueries();
+      } catch (err) {
+        document.getElementById("adminBadge").textContent = "Error";
+      }
+    }
+
+    function renderPills(targetId, obj) {
+      const container = document.getElementById(targetId);
+      const entries = Object.entries(obj);
+      if (!entries.length) {
+        container.innerHTML = `<span style="color: var(--muted); font-size: 0.85rem;">No activity recorded yet.</span>`;
+        return;
+      }
+      container.innerHTML = entries
+        .map(([k, v]) => `<span class="stat-pill">${escapeHtml(k)}: ${v}</span>`)
+        .join("");
+    }
+
+    function renderUsers() {
+      const term = (document.getElementById("userSearch").value || "").toLowerCase();
+      const rows = (cachedData.users || []).filter(u =>
+        `${u.name} ${u.email} ${u.category} ${u.role}`.toLowerCase().includes(term)
+      );
+      const tbody = document.getElementById("usersBody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-row">No matching users found.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(u => `
+        <tr>
+          <td><strong>${escapeHtml(u.name)}</strong></td>
+          <td>${escapeHtml(u.email)}</td>
+          <td>${escapeHtml(u.category)}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${escapeHtml(u.role)}</span></td>
+          <td>${u.login_count}</td>
+          <td>${u.query_count ?? 0}</td>
+          <td>${escapeHtml(u.created_at)}</td>
+          <td>${escapeHtml(u.last_login)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderQueries() {
+      const term = (document.getElementById("querySearch").value || "").toLowerCase();
+      const rows = (cachedData.recent_queries || []).filter(q =>
+        `${q.user_name} ${q.user_email} ${q.query} ${q.route}`.toLowerCase().includes(term)
+      );
+      const tbody = document.getElementById("queriesBody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-row">No matching queries recorded yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(q => {
+        const badgeClass = q.route === 'jobs_careers' ? 'badge-jobs' : (q.route === 'out_of_domain' ? 'badge-ood' : 'badge-dsce');
+        return `
+          <tr>
+            <td style="white-space: nowrap;">${escapeHtml(q.created_at)}</td>
+            <td><strong>${escapeHtml(q.user_name)}</strong><br><span style="color: var(--muted); font-size: 0.76rem;">${escapeHtml(q.user_email)}</span></td>
+            <td>${escapeHtml(q.query)}</td>
+            <td><span class="badge ${badgeClass}">${escapeHtml(q.route)}</span></td>
+            <td>${q.sources_count}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

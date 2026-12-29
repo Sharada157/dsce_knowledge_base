@@ -973,6 +973,7 @@
       <a href="#admissions" class="top-utility-extra">Admissions 2026-27</a>
       <a href="#transit" class="top-utility-extra">Campus Route</a>
       <span class="top-contact-phone">📞 080-42161750 / 51</span>
+      <span id="authStatusSlot"><a href="/login" style="color: #fde047; font-weight: 600;">🔐 Sign In / Sign Up</a></span>
     </div>
   </div>
 
@@ -1372,13 +1373,15 @@
         &copy; 2026 Dayananda Sagar College of Engineering (DSCE). All rights reserved.
       </div>
       <div>
+        <a href="/login" style="color: #cbd5e1; text-decoration: underline; margin-left: 1rem;">Sign In / Sign Up</a>
+        <a href="/admin" style="color: #cbd5e1; text-decoration: underline; margin-left: 1rem;">Admin Console</a>
         <a href="/chat" style="color: #cbd5e1; text-decoration: underline; margin-left: 1rem;">Full-Screen Chat Assistant</a>
         <a href="/docs" style="color: #cbd5e1; text-decoration: underline; margin-left: 1rem;">Swagger API</a>
       </div>
     </div>
   </footer>
 
-  <!-- Mobile Navigation Toggle -->
+  <!-- Mobile Navigation & Session Status -->
   <script>
     (function () {
       const navbar = document.getElementById("mainNavbar");
@@ -1398,6 +1401,40 @@
           });
         });
       }
+
+      // Hydrate Sign In / User Pill cleanly without blocking page render
+      fetch("/api/auth/me").then(r => r.json()).then(data => {
+        const slot = document.getElementById("authStatusSlot");
+        if (!slot || !data || !data.authenticated || !data.user) return;
+        slot.textContent = "";
+        const nameSpan = document.createElement("span");
+        nameSpan.style.color = "#fde047";
+        nameSpan.style.fontWeight = "600";
+        nameSpan.textContent = `👤 ${data.user.name.split(" ")[0]}`;
+        slot.appendChild(nameSpan);
+
+        if (data.user.role === "admin") {
+          const adminLink = document.createElement("a");
+          adminLink.href = "/admin";
+          adminLink.style.marginLeft = "0.6rem";
+          adminLink.style.color = "#93c5fd";
+          adminLink.style.fontWeight = "600";
+          adminLink.textContent = "🛡️ Admin";
+          slot.appendChild(adminLink);
+        }
+
+        const outBtn = document.createElement("a");
+        outBtn.href = "#";
+        outBtn.style.marginLeft = "0.6rem";
+        outBtn.style.color = "#cbd5e1";
+        outBtn.textContent = "Sign Out";
+        outBtn.onclick = async (e) => {
+          e.preventDefault();
+          await fetch("/api/auth/logout", { method: "POST" });
+          window.location.reload();
+        };
+        slot.appendChild(outBtn);
+      }).catch(() => {});
     })();
   </script>
 

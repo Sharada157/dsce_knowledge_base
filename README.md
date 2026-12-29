@@ -12,6 +12,7 @@ An intelligent, context-aware Retrieval-Augmented Generation (RAG) assistant for
 - **Multi-Turn Conversational Memory:** Resolves follow-up questions and contextual references across turns.
 - **Dynamic Follow-Up Suggestions:** Generates topic-matched next questions based on your previous query, retrieved sources, and answer.
 - **Strict Domain Guardrails + Selective Career Mode:** Keeps answers focused strictly on DSCE topics with verified campus contact fallbacks, while selectively allowing **latest IT, software, core engineering, and internship job vacancies** via live job feeds, curated Bengaluru/India job portals, and DSCE Placement Cell / CIL context.
+- **Smooth Sign Up / Login & Admin Console:** Includes a mobile-friendly `/login` page (instant Sign Up, Sign In, and 1-Click Guest access) backed by SQLite + PBKDF2-SHA256, plus a protected `/admin` dashboard where administrators can view user sign-ups, login counts, query logs, and export CSV reports.
 - **Responsive Desktop & Mobile UI:**
   - Official-style DSCE web portal (`/`) with collapsible mobile navigation and embedded floating chat widget (`static/widget.js`).
   - Full-screen interactive chat workbench (`/chat`) with tested sample prompts, collapsible source citations, and mobile slide-out drawer.
@@ -93,6 +94,8 @@ Or run directly from the project root without activating `.venv` (Windows PowerS
 
 Once running, open in your browser:
 - **Campus Web Portal & Widget:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- **Sign In / Sign Up:** [http://127.0.0.1:8000/login](http://127.0.0.1:8000/login)
+- **Admin Dashboard:** [http://127.0.0.1:8000/admin](http://127.0.0.1:8000/admin) *(requires `ADMIN_EMAIL` & `ADMIN_PASSWORD` in `.env`)*
 - **Full-Screen AI Chat:** [http://127.0.0.1:8000/chat](http://127.0.0.1:8000/chat)
 - **Interactive API Docs (Swagger):** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
@@ -131,9 +134,12 @@ dsce_knowledge_base/
 ├── static/                        # Frontend web portal & chat UI
 │   ├── index.html                 # Responsive DSCE campus portal
 │   ├── chat.html                  # Full-screen & embedded AI chat interface
+│   ├── login.html                 # Smooth Sign In, Sign Up & 1-Click Guest page
+│   ├── admin.html                 # Protected Administrator analytics & CSV export console
 │   └── widget.js                  # Embeddable floating chat widget
 ├── .env.example                   # Environment variable template
 ├── .gitignore                     # Git ignore rules
+├── auth_service.py                # SQLite auth, PBKDF2 hashing, HMAC sessions & admin analytics
 ├── Dockerfile                     # Container build definition
 ├── ingest.py                      # Markdown chunking & ChromaDB ingestion pipeline
 ├── jobs_service.py                # Hybrid live IT & engineering job vacancy fetcher + portal links

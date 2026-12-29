@@ -19,15 +19,27 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 from typing import List, Dict, Optional, Any
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import chromadb
 from chromadb.utils import embedding_functions
 
+from auth_service import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    authenticate_user,
+    create_session_token,
+    export_admin_csv,
+    get_admin_overview,
+    init_auth_db,
+    log_user_query,
+    register_user,
+    verify_session_token,
+)
 from jobs_service import (
     is_job_vacancy_query,
     fetch_hybrid_job_vacancies,
@@ -275,6 +287,120 @@ class ChatResponse(BaseModel):
     sources: List[SourceItem]
     suggested_questions: List[str]
     session_id: str
+
+
+class SignupRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=6, max_length=128)
+    category: Optional[str] = Field("Prospective Student", max_length=60)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+# Initialize lightweight SQLite auth & analytics store
+init_auth_db()
+
+
+def _get_current_user(request: Request) -> Optional[Dict[str, Any]]:
+    """Extract and verify user claims from the signed session cookie."""
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    return verify_session_token(token)
+
+
+def _require_admin(request: Request) -> Dict[str, Any]:
+    """Dependency enforcing administrator access on admin endpoints."""
+    user = _get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator access required.")
+    return user
+
+
+def _set_auth_cookie(response: Response, user: Dict[str, Any]) -> None:
+    token = create_session_token(user)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+
+
+@app.post("/api/auth/signup")
+def auth_signup(req: SignupRequest, response: Response):
+    """Register a new user and sign them in immediately."""
+    user, err = register_user(req.name, req.email, req.password, req.category or "Prospective Student")
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    _set_auth_cookie(response, user)
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/login")
+def auth_login(req: LoginRequest, response: Response):
+    """Sign in an existing user or administrator."""
+    user, err = authenticate_user(req.email, req.password)
+    if err:
+        raise HTTPException(status_code=401, detail=err)
+    _set_auth_cookie(response, user)
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/guest")
+def auth_guest(response: Response):
+    """1-click guest visitor session for frictionless evaluation."""
+    guest_user = {
+        "name": "Guest Visitor",
+        "email": "guest@visitor",
+        "role": "guest",
+        "category": "Guest",
+    }
+    _set_auth_cookie(response, guest_user)
+    return {"authenticated": True, "user": guest_user}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response):
+    """Clear current session cookie."""
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"authenticated": False, "user": None}
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    """Return currently signed-in user info or unauthenticated state."""
+    user = _get_current_user(request)
+    if not user:
+        return {"authenticated": False, "user": None}
+    return {"authenticated": True, "user": user}
+
+
+@app.get("/api/admin/overview")
+def admin_overview(admin_user: Dict[str, Any] = Depends(_require_admin)):
+    """Return user signups, login stats, and query analytics for administrators."""
+    data = get_admin_overview()
+    data["admin"] = {"name": admin_user["name"], "email": admin_user["email"]}
+    return data
+
+
+@app.get("/api/admin/export")
+def admin_export(type: str = "users", admin_user: Dict[str, Any] = Depends(_require_admin)):
+    """Download registered users or query logs as CSV."""
+    export_kind = "queries" if type == "queries" else "users"
+    csv_body = export_admin_csv(export_kind)
+    filename = f"dsce_{export_kind}.csv"
+    return PlainTextResponse(
+        content=csv_body,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def call_llm(prompt: str) -> Optional[str]:
@@ -841,10 +967,11 @@ def _handle_job_vacancy_query(query: str, history: List[Dict[str, str]], session
 
 
 @app.post("/api/chat", response_model=ChatResponse)
-def chat_endpoint(req: ChatRequest):
+def chat_endpoint(req: ChatRequest, request: Request):
     """Processes user query through the RAG pipeline with multi-turn memory and selective career routing."""
     query = req.query.strip()
     session_id = req.session_id or "default_session"
+    current_user = _get_current_user(request)
     
     if not query:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
@@ -853,6 +980,7 @@ def chat_endpoint(req: ChatRequest):
 
     # 1. Regex check for obvious out-of-domain queries (celebrities, coding requests, general trivia)
     if any(re.search(pat, query_lower) for pat in OUT_OF_DOMAIN_PATTERNS):
+        log_user_query(current_user, session_id, query, "out_of_domain", 0)
         return ChatResponse(
             answer=OUT_OF_DOMAIN_RESPONSE,
             sources=[],
@@ -869,7 +997,9 @@ def chat_endpoint(req: ChatRequest):
 
     # 2. Selective route for IT, software, core engineering & internship job vacancies
     if is_job_vacancy_query(query):
-        return _handle_job_vacancy_query(query, history, session_id)
+        resp = _handle_job_vacancy_query(query, history, session_id)
+        log_user_query(current_user, session_id, query, "jobs_careers", len(resp.sources))
+        return resp
 
     # Contextualize retrieval query using conversation history for follow-up references
     retrieval_query = contextualize_retrieval_query(query, history)
@@ -881,6 +1011,7 @@ def chat_endpoint(req: ChatRequest):
     # 4. Vector distance threshold: check if query is completely unrelated to college documents
     has_campus_term = any(k in query_lower for k in CAMPUS_KEYWORDS)
     if min_dist >= 0.76 and not has_campus_term:
+        log_user_query(current_user, session_id, query, "out_of_domain", 0)
         return ChatResponse(
             answer=OUT_OF_DOMAIN_RESPONSE,
             sources=[],
@@ -939,6 +1070,8 @@ def chat_endpoint(req: ChatRequest):
     else:
         suggested = generate_suggested_questions(query, answer, sources)
 
+    log_user_query(current_user, session_id, query, "dsce_rag", len(sources))
+
     return ChatResponse(
         answer=answer,
         sources=sources,
@@ -973,3 +1106,21 @@ def serve_chat():
     if chat_path.exists():
         return FileResponse(chat_path)
     return FileResponse(static_dir / "index.html")
+
+
+@app.get("/login")
+def serve_login():
+    """Serves the smooth Sign In / Sign Up page."""
+    login_path = static_dir / "login.html"
+    if login_path.exists():
+        return FileResponse(login_path)
+    return FileResponse(static_dir / "index.html")
+
+
+@app.get("/admin")
+def serve_admin():
+    """Serves the Administrator analytics & user directory dashboard."""
+    admin_path = static_dir / "admin.html"
+    if admin_path.exists():
+        return FileResponse(admin_path)
+    return FileResponse(static_dir / "login.html")
